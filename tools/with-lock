@@ -1,0 +1,159 @@
+#!/bin/sh
+# Run a command while holding a shared machine lock, so that sessions do not disturb
+# each other's timing-sensitive runs (VICE, the Ultimate and the drives).
+#   tools/with-lock [-r ultimate|vice] [-x --emergency] [-t SECONDS] -- command args...
+# Locks live in $BREADBIN_LOCKDIR (default /tmp/breadbin-locks). Resources:
+#   vice      a pool of $BREADBIN_VICE_SLOTS slots (default 12): a plain run takes any one
+#             slot, so up to that many VICE runs go at once (a work unit should take at most
+#             6: tools/ci/sharded.sh takes six, one per shard); -x takes every slot, for runs
+#             whose wall-clock data matters (nothing else VICE runs meanwhile). -x also
+#             takes every slot file that exists, so a session with a smaller cap in its
+#             environment still excludes the others; every session should use one cap.
+#             -x is the emergency measure: it needs --emergency, and it says how impolite
+#             it is as the slot count grows (notice below; over 64 slots it is refused).
+#   ultimate  one holder at a time (the hardware session); -x is implied.
+# Slot 0 is the old single-lock file ($res.lock), the others are $res.N.lock.
+# -t is a limit in whole seconds on the whole wait (exit 75 on timeout; a command that
+# itself exits 75 looks the same). A command that already runs under with-lock for the same
+# resource (tools/ci/run.sh takes its own slot) passes straight through; asking for -x under
+# a shared slot is an error. While waiting the holders are printed. Needs flock(1).
+# The command inherits the lock descriptors: a child that outlives it keeps the slot (the
+# point: an orphaned VICE still counts). Holder files are informational; the kernel frees
+# the locks when every process holding them is gone.
+
+lockf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.lock"; else echo "$dir/$res.$1.lock"; fi; }
+holdf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.holder"; else echo "$dir/$res.$1.holder"; fi; }
+
+# Inner half of an exclusive run (below): every slot and the gate are already held by the
+# flock processes that exec'd us, so only record the holders, run, and clean up. The
+# directory, resource and slot count come in the environment, not as a split-up list.
+if [ -n "${WITH_LOCK_INNER:-}" ]; then
+    dir=$WITH_LOCK_DIR res=$WITH_LOCK_RES nx=$WITH_LOCK_N
+    unset WITH_LOCK_INNER WITH_LOCK_DIR WITH_LOCK_RES WITH_LOCK_N
+    label="$(id -un)@$(hostname) pid $$ $(date -u +%FT%TZ) mode x $*"
+    k=0; while [ $k -lt "$nx" ]; do echo "$label" > "$(holdf $k)"; k=$((k + 1)); done
+    "$@"
+    rc=$?
+    k=0; while [ $k -lt "$nx" ]; do rm -f "$(holdf $k)"; k=$((k + 1)); done
+    exit $rc
+fi
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+res=vice; wait=3600; excl=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -r) res=$2; shift 2 ;;
+        -t) wait=$2; shift 2 ;;
+        -x) excl=1; asked_x=1; shift ;;
+        --emergency) emerg=1; shift ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+[ $# -gt 0 ] || { echo "usage: with-lock [-r vice|ultimate] [-x --emergency] [-t secs] -- cmd..." >&2; exit 2; }
+if [ "${asked_x:-0}" = 1 ] && [ "${emerg:-0}" != 1 ]; then
+    echo "with-lock: -x takes the whole pool, so it needs --emergency to confirm (docs/process.md, \"The machine lock\")" >&2
+    exit 2
+fi
+if [ "${emerg:-0}" = 1 ] && [ "${asked_x:-0}" != 1 ]; then
+    echo "with-lock: --emergency goes with -x and nothing else" >&2
+    exit 2
+fi
+case $wait in ''|*[!0-9]*) echo "with-lock: -t takes whole seconds, not '$wait'" >&2; exit 2 ;; esac
+n=1
+[ "$res" = vice ] && n=${BREADBIN_VICE_SLOTS:-12}
+case $n in ''|*[!0-9]*|0) echo "with-lock: bad BREADBIN_VICE_SLOTS '$n'" >&2; exit 2 ;; esac
+[ "$n" -eq 1 ] && excl=1
+want=s; [ $excl = 1 ] && want=x
+case " ${BREADBIN_LOCK_HELD:-} " in
+    *" $res=x "*) exec "$@" ;;
+    *" $res=s "*)
+        [ $want = s ] && exec "$@"
+        echo "with-lock: already holding a shared '$res' slot; cannot take it exclusively" >&2
+        exit 2 ;;
+esac
+dir=${BREADBIN_LOCKDIR:-/tmp/breadbin-locks}
+mkdir -p "$dir"
+# every slot that exists, for -x and for the holder listing (a larger cap elsewhere counts)
+nx=$n
+for f in "$dir/$res".[0-9]*.lock; do
+    [ -e "$f" ] || continue
+    i=${f##*/}; i=${i#"$res".}; i=${i%.lock}
+    case $i in ''|*[!0-9]*) continue ;; esac
+    i=$((i + 1)); [ $i -gt $nx ] && nx=$i
+done
+# -x takes every slot file, one nested flock process each. The notice grows with the count: a
+# pool of 6 is the guideline, past 12 is impolite, past 32 is dangerous, and past 64 the nested
+# chain is not sane to build, so it is refused.
+exclusive_notice() {
+    s=$1
+    if [ "$s" -gt 64 ]; then
+        echo "with-lock: refusing -x over $s slots: past the hard ceiling of 64 (one nested flock process per slot). Check BREADBIN_VICE_SLOTS and the slot files in $dir." >&2
+        exit 2
+    elif [ "$s" -gt 32 ]; then
+        echo "with-lock: DANGEROUS: -x takes all $s slots. No pool that size has been measured, and every VICE run on this machine waits for this one, for as long as it runs." >&2
+    elif [ "$s" -gt 12 ]; then
+        echo "with-lock: impolite: -x takes all $s slots, more than the 12-slot pool; every other session waits for the whole run." >&2
+    elif [ "$s" -gt 6 ]; then
+        echo "with-lock: -x takes all $s slots, past the six-slot guideline (docs/process.md): say why in the commit." >&2
+    fi
+}
+[ "$excl" = 1 ] && exclusive_notice "$nx"
+holders() {
+    k=0
+    while [ $k -lt $nx ]; do
+        # only a slot that is locked right now has a holder worth naming
+        if [ -f "$(holdf $k)" ] && ! flock -n "$(lockf $k)" true 2>/dev/null; then cat "$(holdf $k)"; fi
+        k=$((k + 1))
+    done
+}
+now() { date +%s; }
+deadline=$(( $(now) + wait ))
+timeout() { echo "with-lock: timeout waiting for '$res'" >&2; exit 75; }
+busy() { echo "with-lock: '$res' is busy, holders: $(holders | tr '\n' ';'); waiting up to ${wait}s" >&2; }
+
+# The gate keeps -x from starving: a shared run holds it (shared) only while it claims a
+# slot, a -x run holds it (exclusive) from its request until the run is over, so new
+# shared runs queue behind it while it collects slots as the running ones finish.
+gate="$dir/$res.gate"
+if [ $excl = 1 ]; then
+    # One flock per slot, nested, then ourselves: the kernel holds each lock for as long as
+    # the process below it lives, and no file descriptor above 9 is needed (dash has none).
+    # The wait is split over the locks so the whole wait stays within -t. A timeout exits 75
+    # silently (flock -E).
+    h=$(holders); [ -n "$h" ] && busy
+    w=$((wait / (nx + 1))); [ $w -ge 1 ] || w=1
+    export BREADBIN_LOCK_HELD="${BREADBIN_LOCK_HELD:-} $res=x" WITH_LOCK_INNER=1 \
+        WITH_LOCK_DIR="$dir" WITH_LOCK_RES="$res" WITH_LOCK_N="$nx"
+    set -- "$self" "$@"
+    k=$((nx - 1))
+    while [ $k -ge 0 ]; do set -- flock -w "$w" -E 75 "$(lockf $k)" "$@"; k=$((k - 1)); done
+    exec flock -w "$w" -E 75 "$gate" "$@"
+else
+    told=0; got=
+    while :; do
+        exec 8>>"$gate"
+        if flock -s -w 1 8; then
+            k=0
+            while [ $k -lt "$n" ]; do
+                lf=$(lockf $k)
+                exec 9>>"$lf"
+                if flock -n 9; then got=$k; break; fi
+                exec 9>&-
+                k=$((k + 1))
+            done
+        fi
+        exec 8>&-
+        [ -n "$got" ] && break
+        [ $told = 0 ] && { busy; told=1; }
+        [ "$(now)" -lt $deadline ] || timeout
+        sleep 1
+    done
+fi
+label="$(id -un)@$(hostname) pid $$ $(date -u +%FT%TZ) mode s $*"
+echo "$label" > "$(holdf $got)"
+BREADBIN_LOCK_HELD="${BREADBIN_LOCK_HELD:-} $res=s"
+export BREADBIN_LOCK_HELD
+"$@"
+rc=$?
+rm -f "$(holdf $got)"
+exit $rc
