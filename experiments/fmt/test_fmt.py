@@ -269,5 +269,40 @@ class E8(unittest.TestCase):
         self.assertEqual(open(im, "rb").read(), before)
 
 
+class E9(unittest.TestCase):
+    """Negative control: a drive code that writes one byte wrong. The verify must say 6 and the PRG must not say DONE."""
+    def test_verify_fails(self):
+        import subprocess
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        b = dlab.BUILD
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1541.bin"], check=True)
+        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmt1541.s"), "-o", os.path.join(b, "fmt1541f.o")], check=True)
+        subprocess.run(["ld65", "-C", os.path.join(here, "fmt1541.cfg"), os.path.join(b, "fmt1541f.o"), "-o", os.path.join(b, "fmt1541f.bin")], check=True)
+        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmtprg.s"), "-o", os.path.join(b, "fmtprgf.o")], check=True)
+        subprocess.run(["ld65", "-C", os.path.join(here, "fmtprg.cfg"), os.path.join(b, "fmtprgf.o"), "-o", os.path.join(b, "fmtprgf.prg")], check=True)
+        im = os.path.join(b, "fmt_e9.g64")
+        if os.path.exists(im):
+            os.unlink(im)
+        subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", os.path.join(b, "fmtprgf.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        v = Vice(im, warp=True, boot_device=None)
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v.wait_for("on track", timeout=120)
+            scr = [l for l in v.screen_lines() if l.strip()]
+            print("E9: screen: %s" % scr, file=sys.stderr)
+            self.assertFalse(any("done" in l for l in scr))
+            self.assertTrue(any("error" in l and " 6 " in l for l in scr), scr)
+        finally:
+            v.close()
+
+
 if __name__ == "__main__":
     unittest.main()

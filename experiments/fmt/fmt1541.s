@@ -181,6 +181,9 @@ w2:     bvc w2
 w3:     bvc w3
         clv
         lda gt,x
+        .ifdef FAULT
+        eor #1                  ; lab negative control: write one byte wrong so the verify must fail
+        .endif
         sta DATA
         inx
         cpx #15
@@ -254,6 +257,8 @@ r3:     bvc r3
         bne r3
         dec CNT
         bne vl
+        lda TR                  ; echo the track into $07: the host trusts a done only with its own track here
+        sta $07
         lda #1
         jmp EXIT
 bad:    lda #6

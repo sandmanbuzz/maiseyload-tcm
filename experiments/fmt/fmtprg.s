@@ -16,6 +16,7 @@ CHKIN  = $ffc6
 CHKOUT = $ffc9
 CLRCHN = $ffcc
 PLOT   = $fff0
+RDTIM  = $ffde
 ptr    = $fb            ; string / data pointers (stock free zero page)
 ptr2   = $fd
 
@@ -55,6 +56,12 @@ dv1:    sta ptr2                ; a = a*10 + digit
         cpx blen
         bcc dv1
 dv2:    sta dev
+        cmp #8
+        bcc dvbad               ; 8..30 only
+        cmp #31
+        bcc dv3
+dvbad:  jmp start
+dv3:
 ; name
         lda #<s_name
         ldy #>s_name
@@ -100,7 +107,9 @@ cf0:
         jsr CHROUT
 ; probe the drive: UI answers with its DOS name (the same on 1541, 1541-II, JiffyDOS; 1581 differs)
         jsr open15
-        lda #<c_ui
+        bcc op1
+        jmp nodrv
+op1:    lda #<c_ui
         sta ptr
         lda #>c_ui
         sta ptr+1
@@ -122,7 +131,7 @@ pr1:    lda buf,x
 pr2:    inx
         cpx #40
         bcc pr1
-        lda #<s_nodrv
+nodrv:  lda #<s_nodrv
         ldy #>s_nodrv
         jsr puts
         jmp quit
@@ -211,6 +220,7 @@ tk2:
         lda #2
         jsr mw
         lda #18
+        sta trk
         ldx #$90
         jsr job
         cmp #1
@@ -333,10 +343,13 @@ up5:    lda rem
         bne up1
         rts
 
-job:    sta jt                  ; a = track, x = job code
-        lda #0
-        sta jt+1
+job:    sta jt                  ; a = track, x = job code; returns the DOS status in a (1 = ok)
         stx jc
+        lda #0                  ; sector: $ff for the formatter, which echoes its track over it
+        cpx #$e0
+        bne jq
+        lda #$ff
+jq:     sta jt+1
         lda #6
         sta maddr
         lda #0
@@ -355,16 +368,38 @@ job:    sta jt                  ; a = track, x = job code
         sta ptr2+1
         lda #1
         jsr mw
+        jsr RDTIM               ; no bus traffic while the job runs inside the drive's IRQ: wait 64 jiffies (a = low byte)
+        sta jw
+jw1:    jsr RDTIM
+        sec
+        sbc jw
+        cmp #64
+        bcc jw1
         ldy #200
-jp1:    lda #0
+jp1:    sty jw
+        lda #0
         sta maddr
         sta maddr+1
         jsr mr
+        ldy jw
+        lda rbuf
         bpl jdone               ; the DOS replaces the job code by its status when it is through
         dey
         bne jp1
         lda #2                  ; never finished
-jdone:  rts
+        rts
+jdone:  cmp #1
+        bne jx
+        ldx jc
+        cpx #$e0
+        bne jx
+        lda rbuf+7              ; the drive code's echo
+        cmp jt
+        beq jok
+        lda #2                  ; ok without our echo: not our code that ran
+jx:     rts
+jok:    lda #1
+        rts
 
 mw:     sta mlen
 mw0:    ldx #15
@@ -389,7 +424,7 @@ mw1:    lda (ptr2),y
         bne mw1
         jmp CLRCHN
 
-mr:     ldx #15                 ; read one drive byte at maddr; y is kept
+mr:     ldx #15                 ; read the 8 drive bytes at maddr into rbuf
         jsr CHKOUT
         lda #'M'
         jsr CHROUT
@@ -401,16 +436,18 @@ mr:     ldx #15                 ; read one drive byte at maddr; y is kept
         jsr CHROUT
         lda maddr+1
         jsr CHROUT
-        lda #1
+        lda #8
         jsr CHROUT
         jsr CLRCHN
         ldx #15
         jsr CHKIN
-        jsr CHRIN
-        pha
-        jsr CLRCHN
-        pla
-        rts
+        ldy #0
+mr1:    jsr CHRIN
+        sta rbuf,y
+        iny
+        cpy #8
+        bne mr1
+        jmp CLRCHN
 
 open15: lda #15
         ldx dev
@@ -519,8 +556,15 @@ mlen:   .byte 0
 rem:    .word 0
 jt:     .byte 0, 0
 jc:     .byte 0
+jw:     .byte 0
+rbuf:   .res 8
 name:   .res 16
 buf:    .res 48
 
-drv:    .incbin "../../build/fmt1541.bin"
+drv:
+        .ifdef FAULT
+        .incbin "../../build/fmt1541f.bin"
+        .else
+        .incbin "../../build/fmt1541.bin"
+        .endif
 drvlen = * - drv
