@@ -62,3 +62,15 @@ Not covered by any of it: a real 3.5-inch disk with marginal media, drives out o
 ## Order of work
 
 1. Experiment: job `$E0` on buffer 0 under VICE (head position, return status, what the DOS does after), and the DOS's `N0:` time in VICE. 2. The 1541 drive code, tested on G64. 3. Host PRG and the BAM/directory step. 4. Hardware, one run. 5. The 1581 path, from its own measurements. Files: `experiments/fmt/` (lab, no contention with `experiments/gcr` or `loader/int`), a `make` or python build in the style of `ldtool.py`.
+
+## Lab results (1541 path, 2026-12-11; code in `experiments/fmt/`)
+
+What was built and what the emulator showed (stock 1541 ROM under VICE true-drive; nothing yet on hardware, nothing yet with JiffyDOS ROMs):
+
+- **Job `$E0`** on buffer 0 works as designed, with one correction: the DOS needs a bump job (`$C0`, which sets `$22` = 1) first, and our code must leave through `JMP $F969` with A = status (`$01` ok). The track formatter `fmt1541.s` is 633 B; the host PRG `fmtprg.s` is 1957 B with it embedded.
+- **Track layout** is not the sacrificial-gap design: one write session of E bytes of `$55` (6570/7000/7500/8080 for zones 0..3), then n sectors with per-zone tails; the rest of the ring stays `$55`. Then one read pass compares each 10-byte header and 325-byte data block raw against the expected bytes (status 3 on sync timeout, 6 on a mismatch, 8 write protected).
+- **Quick `N0:name` needs a BAM stub.** The DOS answers error 73 (DOS version mismatch) when track 18 sector 0 is not a version-`A` BAM, and takes the disk ID from the BAM. After the 35 track jobs the PRG pokes the ID into `$12/$13`, writes a stub (`$12 $01 $41`, the ID at offset `$A2`) into buffer 0, writes it to 18/0 with job `$90`, and then `N0:name` produces a normal BAM and directory.
+- **Drive detection** is the `UI` answer ("CBM DOS V2.6 1541"; matching "154" and then "8" for the 1581 string is a placeholder, the 1581 path is not built).
+- **Evidence:** E2 (8 tracks, all four zones), E4 (the PRG end to end on a stock KERNAL: all 35 tracks decode clean, c1541 lists `0 "hello" xy 2a`, 664 blocks free; 6 consecutive green runs), E8 (write-protected disk: refuses on track 1, image byte-identical). E5 at real speed: **49.1 s** wall from Y to DONE (tracks 44.2 s, BAM and directory 4.9 s) against **89.2 s** for the DOS's own `N0:name,id` (E6), so 1.8x faster, not the 24 s hoped for. The drive-only job takes 0.6-0.9 s per track (E7); the other ~0.5 s per track is the host's three serial commands and the DOS answering them.
+- **Not done:** forced verify failure, no drive, RUN/STOP, JiffyDOS ROMs, hardware, 1581. The scanner `g64.py` had to learn two things on the way (a sync straddling the stored seam, and the DOS write-off cutting the last off-byte of blocks it writes), neither a format fault.
+- **Hazard to watch on hardware:** the job runs inside the DOS IRQ for about 0.7 s. The host's poll (`M-R`) goes out while it runs and relies on the drive's ATN hold-off; a halt inside an IEC byte is the known failure shape (see the IO attack log), so the first hardware runs must be many-times repeats, under the `ultimate` lock.

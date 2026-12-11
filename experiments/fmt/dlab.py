@@ -25,8 +25,8 @@ def blank_image(tag, kind="d64", name="lab", ident="aa"):
 
 
 class DLab:
-    def __init__(self, image, extra=()):
-        self.v = Vice(image, warp=True, boot_device=None, extra=extra)
+    def __init__(self, image, extra=(), warp=True):
+        self.v = Vice(image, warp=warp, boot_device=None, extra=extra)
         self.v.wait_for("ready.", timeout=60)
         self.v.type('open15,8,15\n')      # the drive's DOS comes up
         time.sleep(1.0)

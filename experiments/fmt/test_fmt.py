@@ -142,6 +142,7 @@ class E3(unittest.TestCase):
 class E4(unittest.TestCase):
     """The host PRG end to end: LOAD"FORMAT",8 : RUN on a stock KERNAL, answer the prompts, read the result with c1541."""
     WARP = True
+    EXTRA = ()
 
     def test_prg(self):
         import subprocess
@@ -155,7 +156,7 @@ class E4(unittest.TestCase):
             os.unlink(im)
         subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", prg, "format"], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        v = Vice(im, warp=self.WARP, boot_device=None)
+        v = Vice(im, warp=self.WARP, boot_device=None, extra=self.EXTRA)
         try:
             v.wait_for("ready.", timeout=60)
             v.type('load"format",8\n')
@@ -170,7 +171,10 @@ class E4(unittest.TestCase):
             v.wait_for("(y/n)", timeout=30)
             t1 = time.time()
             v.type('y')
+            v.wait_for("track 35", timeout=900)
+            t2 = time.time()
             v.wait_for("done", timeout=900)
+            print("E4: tracks %.1f s, BAM+dir %.1f s" % (t2 - t1, time.time() - t2), file=sys.stderr)
             print("E4: format %.1f s wall (warp)" % (time.time() - t1), file=sys.stderr)
             print("E4: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
         finally:
@@ -187,6 +191,82 @@ class E4(unittest.TestCase):
 class E5(E4):
     """The same at real speed: the wall time of the format is the drive's own (it is in the test output)."""
     WARP = False
+
+
+class E6(unittest.TestCase):
+    """Baseline at real speed: the DOS's own full N0:name,id (stock 1541 ROM, VICE true drive), wall time."""
+    def test_dos_format(self):
+        import subprocess
+        from vicetest import Vice
+        im = dlab.blank_image("e6", kind="g64", name="stale", ident="zz")
+        v = Vice(im, warp=False, boot_device=None)
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('10 open15,8,15:print#15,"n0:hello,xy":input#15,a,b$:?"E"+"RR=";a;b$\n')
+            v.type('run\n')
+            t0 = time.time()
+            v.wait_for("ERR=", timeout=600)
+            print("E6: DOS N0:hello,xy %.1f s" % (time.time() - t0), file=sys.stderr)
+        finally:
+            v.close()
+
+
+class E7(unittest.TestCase):
+    """Drive-only time of the job per track at real speed (no host serial traffic): where do the 1.26 s per track go?"""
+    def test_job_time(self):
+        import subprocess
+        subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt"], check=True)
+        img = dlab.blank_image("e7", kind="g64", name="stale", ident="zz")
+        L = dlab.DLab(img, warp=False)
+        try:
+            with open(CODE, "rb") as f:
+                L.poke(0x0300, f.read())
+            L.poke(0x06E0, b"XY")
+            self.assertEqual(L.job(0xC0, 1, 0), 1)
+            ts = []
+            for t in (1, 2, 3, 4, 5, 10, 17, 18, 19, 25, 31, 35):
+                L.poke(6, bytes((t, 0)))
+                L.poke(0, bytes((0xE0,)))
+                n = 0
+                while L.peek(0, 0)[0] >= 0x80 and n < 200:
+                    L.go(0.1)
+                    n += 1
+                self.assertEqual(L.peek(0, 0)[0], 1, "track %d" % t)
+                ts.append((t, n * 0.1))
+            print("E7: job seconds per track: %s" % ts, file=sys.stderr)
+        finally:
+            L.close()
+
+
+class E8(unittest.TestCase):
+    """A write-protected disk: the PRG says so on the first track, writes nothing, and ends at READY."""
+    def test_write_protected(self):
+        import subprocess
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        im = os.path.join(dlab.BUILD, "fmt_e8.g64")
+        if os.path.exists(im):
+            os.unlink(im)
+        subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        before = open(im, "rb").read()
+        os.chmod(im, 0o444)
+        v = Vice(im, warp=True, boot_device=None, extra=["-attach8ro"])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v.wait_for("write protected", timeout=120)
+            v.wait_for("ready.", timeout=30, after="write protected")
+            print("E8: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+        finally:
+            v.close()
+        self.assertEqual(open(im, "rb").read(), before)
 
 
 if __name__ == "__main__":
