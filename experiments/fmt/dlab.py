@@ -35,8 +35,8 @@ class DLab:
         self.cpu = "8"
 
     def poke(self, addr, data):
-        for i in range(0, len(data), 16):
-            self.v._cmd("> 8:%04x %s" % (addr + i, " ".join("%02x" % b for b in data[i:i + 16])))
+        for i in range(0, len(data), 32):
+            self.v._cmd("> 8:%04x %s" % (addr + i, " ".join("%02x" % b for b in data[i:i + 32])))
 
     def peek(self, a, b):
         out = self.v._cmd("m 8:%04x 8:%04x" % (a, b))
@@ -61,7 +61,7 @@ class DLab:
         for _ in range(4):
             self.go(secs)
             r = self.peek(buf, buf)[0]
-            if True:
+            if os.environ.get("FMTDBG"):
                 z = self.peek(0, 0x4f)
                 print("dlab: job $%02x zp20=%02x 22=%02x 3d=%02x 3e=%02x 3f=%02x 48=%02x 1c00=%02x" % (
                     r, z[0x20], z[0x22], z[0x3d], z[0x3e], z[0x3f], z[0x48], self.peek(0x1c00, 0x1c00)[0]), file=sys.stderr)

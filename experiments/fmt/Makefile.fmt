@@ -1,0 +1,3 @@
+../../build/fmt1541.bin: fmt1541.s fmt1541.cfg
+	ca65 -l ../../build/fmt1541.lst fmt1541.s -o ../../build/fmt1541.o
+	ld65 -C fmt1541.cfg ../../build/fmt1541.o -o ../../build/fmt1541.bin -m ../../build/fmt1541.map

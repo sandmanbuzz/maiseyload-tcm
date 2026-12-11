@@ -32,5 +32,45 @@ class E1(unittest.TestCase):
             L.close()
 
 
+CODE = os.path.join(dlab.BUILD, "fmt1541.bin")
+
+
+class E2(unittest.TestCase):
+    """The track formatter on a G64 that holds a stale, differently-IDed disk: decode the raw tracks."""
+    TRACKS = (1, 17, 18, 24, 25, 30, 31, 35)
+
+    def test_tracks(self):
+        import subprocess
+        import g64
+        subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt"], check=True)
+        img = dlab.blank_image("e2", kind="g64", name="stale", ident="zz")
+        L = dlab.DLab(img)
+        res = {}
+        try:
+            L.poke(0x0300, open(CODE, "rb").read())
+            L.poke(0x06E0, b"XY")                   # ID1, ID2
+            self.assertEqual(L.job(0xC0, 1, 0), 1)
+            for t in self.TRACKS:
+                r = L.job(0xE0, t, 0, secs=2.0)
+                res[t] = r
+                print("E2: track %d job status $%02x" % (t, r), file=sys.stderr)
+        finally:
+            L.close()
+        tr = g64.read_g64(img)
+        for t in self.TRACKS:
+            self.assertEqual(res[t], 1, "track %d" % t)
+            s = g64.summarize(tr[t], t)
+            n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
+            print("E2: track %d: %d bytes, %d hdr %d data %d junk" % (t, s["bytes"], s["hdrs"], s["data"], s["junk"]), file=sys.stderr)
+            self.assertEqual(s["sectors"], list(range(n)), "track %d sectors" % t)
+            self.assertEqual((s["data"], s["junk"]), (n, 0))
+            self.assertTrue(s["hdr_ok"] and s["data_ok"])
+            for r in s["recs"]:
+                if r["kind"] == "hdr":
+                    self.assertEqual((r["track"], r["id1"], r["id2"]), (t, 0x58, 0x59))
+                else:
+                    self.assertEqual(r["data"], bytes([0x4B]) + bytes([1]) * 255)
+
+
 if __name__ == "__main__":
     unittest.main()
