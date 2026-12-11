@@ -7,6 +7,22 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dlab  # noqa: E402
+import g64  # noqa: E402
+
+def check_tracks(im, skip=()):
+    """Every track of a G64 decodes clean: all sectors, my ids, checksums, no junk. -> list of complaints."""
+    tr = g64.read_g64(im)
+    bad = []
+    for t in range(1, 36):
+        if t in skip:
+            continue
+        sm = g64.summarize(tr[t], t)
+        n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
+        if (sm["sectors"], sm["data"], sm["junk"]) != (list(range(n)), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
+            bad.append("track %d: %s" % (t, {k: sm[k] for k in ("sectors", "data", "junk", "hdr_ok", "data_ok")}))
+            print("E: track %d recs: %s" % (t, [(r["kind"][0], r.get("sector"), r["pos"], r["sync_bits"]) for r in sm["recs"]][14:]),
+                  file=sys.stderr)
+    return bad
 
 
 class E1(unittest.TestCase):
@@ -89,6 +105,7 @@ class E3(unittest.TestCase):
                 self.assertEqual(L.job(0xE0, t, 0, secs=2.0), 1, "track %d" % t)
         finally:
             L.close()
+        print("E3: tracks only, bad: %s" % check_tracks(img), file=sys.stderr)
         import shutil
         import subprocess
         from vicetest import Vice
@@ -124,6 +141,8 @@ class E3(unittest.TestCase):
 
 class E4(unittest.TestCase):
     """The host PRG end to end: LOAD"FORMAT",8 : RUN on a stock KERNAL, answer the prompts, read the result with c1541."""
+    WARP = True
+
     def test_prg(self):
         import subprocess
         from vicetest import Vice
@@ -136,8 +155,7 @@ class E4(unittest.TestCase):
             os.unlink(im)
         subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", prg, "format"], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        t0 = time.time()
-        v = Vice(im, warp=True, boot_device=None)
+        v = Vice(im, warp=self.WARP, boot_device=None)
         try:
             v.wait_for("ready.", timeout=60)
             v.type('load"format",8\n')
@@ -159,8 +177,16 @@ class E4(unittest.TestCase):
             v.close()
         out = subprocess.run(["c1541", "-attach", im, "-list"], capture_output=True, text=True).stdout
         print("E4 list:\n%s" % out, file=sys.stderr)
+        bad = check_tracks(im)
+        print("E4: bad tracks: %s" % bad, file=sys.stderr)
+        self.assertEqual(bad, [])
         self.assertIn('"hello', out)
         self.assertIn("664 blocks free", out)
+
+
+class E5(E4):
+    """The same at real speed: the wall time of the format is the drive's own (it is in the test output)."""
+    WARP = False
 
 
 if __name__ == "__main__":

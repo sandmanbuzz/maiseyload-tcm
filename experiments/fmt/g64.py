@@ -30,6 +30,14 @@ def scan(raw):
     ok flag. The track is a ring: the scan wraps once."""
     bits = bits_of(raw)
     n = len(bits)
+    # the stored seam is arbitrary: rotate so that it falls at the start of a sync, never inside one
+    run = 0
+    for i in range(2 * n):
+        run = run + 1 if bits[i % n] else 0
+        if run >= 10 and not bits[(i + 1) % n]:
+            e = (i + 1 - run) % n
+            bits = bits[e:] + bits[:e]
+            break
     ring = bits + bits[:4000]
     out = []
     i = 0
@@ -60,8 +68,18 @@ def scan(raw):
                            id1=r[5], tail=r[6:8], end=body + 80)
             elif first and first[0] == 7:
                 g = bytes(byte_at(body + 8 * k) for k in range(325))
-                data, ok = gcr.read_datablock(g)
-                rec.update(kind="data", cs_ok=ok, data=data, end=body + 8 * 325)
+                try:
+                    data, ok = gcr.read_datablock(g)
+                    rec.update(kind="data", cs_ok=ok, data=data, end=body + 8 * 325)
+                except ValueError as e:
+                    # a block the DOS wrote: the write-off cuts its last byte (the two trailing off-bytes are not data):
+                    # accept it when it decodes with those 20 bits taken as zero bytes and the checksum holds
+                    last = int.from_bytes(g[-5:], "big") >> 20 << 20 | 0b01010010100101001010
+                    try:
+                        data, ok = gcr.read_datablock(g[:-5] + last.to_bytes(5, "big"))
+                        rec.update(kind="data", cs_ok=ok, data=data, end=body + 8 * 325, cut=True)
+                    except ValueError:
+                        rec.update(kind="baddata", err=str(e), last=g[-10:].hex(), end=body + 8 * 325)
             else:
                 rec.update(kind="junk", end=body)
             if start < n:
@@ -78,6 +96,6 @@ def summarize(raw, track):
     recs, nbits = scan(raw)
     hdrs = [r for r in recs if r["kind"] == "hdr"]
     data = [r for r in recs if r["kind"] == "data"]
-    return {"track": track, "bytes": len(raw), "hdrs": len(hdrs), "data": len(data), "junk": sum(r["kind"] == "junk" for r in recs),
+    return {"track": track, "bytes": len(raw), "hdrs": len(hdrs), "data": len(data), "junk": sum(r["kind"] in ("junk", "baddata") for r in recs),
             "sectors": sorted(r["sector"] for r in hdrs), "hdr_ok": all(r["cs_ok"] for r in hdrs),
             "data_ok": all(r["cs_ok"] for r in data), "nbits": nbits, "recs": recs}
