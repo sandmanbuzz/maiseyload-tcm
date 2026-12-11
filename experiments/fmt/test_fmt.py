@@ -2,6 +2,7 @@
 tools/ci/run.sh test-only T="experiments.fmt.test_fmt.E1" """
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -70,6 +71,96 @@ class E2(unittest.TestCase):
                     self.assertEqual((r["track"], r["id1"], r["id2"]), (t, 0x58, 0x59))
                 else:
                     self.assertEqual(r["data"], bytes([0x4B]) + bytes([1]) * 255)
+
+
+class E3(unittest.TestCase):
+    """All 35 tracks by jobs, then the DOS's quick N0:name for BAM and directory, then read with c1541."""
+    def test_full(self):
+        import subprocess
+        subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt"], check=True)
+        img = dlab.blank_image("e3", kind="g64", name="stale", ident="zz")
+        L = dlab.DLab(img)
+        try:
+            with open(CODE, "rb") as f:
+                L.poke(0x0300, f.read())
+            L.poke(0x06E0, b"XY")
+            self.assertEqual(L.job(0xC0, 1, 0), 1)
+            for t in range(1, 36):
+                self.assertEqual(L.job(0xE0, t, 0, secs=2.0), 1, "track %d" % t)
+        finally:
+            L.close()
+        import shutil
+        import subprocess
+        from vicetest import Vice
+
+        def dos(im, cmd):
+            v = Vice(im, warp=True, boot_device=None)
+            try:
+                v.wait_for("ready.", timeout=60)
+                v.type('new\n')
+                time.sleep(1)
+                v.type('10 open15,8,15:input#15,a,b$:?"E"+"R0 ";a;b$\n')
+                v.type('20 %s:input#15,a,b$:?"E"+"RR=";a;b$:close15\n' % cmd)
+                v.type('run\n')
+                v.wait_for("ERR=", timeout=400)
+                print("E3: %s: %s" % (cmd, [l for l in v.screen_lines() if l.strip()][-4:]), file=sys.stderr)
+            finally:
+                v.close()
+            out = subprocess.run(["c1541", "-attach", im, "-list"], capture_output=True, text=True).stdout
+            print("E3 list:\n%s" % out, file=sys.stderr)
+            return "664 blocks free" in out
+        res = {}
+        base = os.path.join(dlab.BUILD, "fmt_e3base.g64")
+        shutil.copy(img, base)
+        im = os.path.join(dlab.BUILD, "fmt_e3a.g64")
+        shutil.copy(img, im)
+        res["quick"] = dos(im, 'print#15,"n0:hello"')
+        im = os.path.join(dlab.BUILD, "fmt_e3c.g64")
+        shutil.copy(img, im)
+        res["full"] = dos(im, 'print#15,"n0:hello,xy"')
+        res["quick2"] = dos(im, 'print#15,"n0:again"')
+        self.assertEqual(res, {"quick": True, "full": True, "quick2": True})
+
+
+class E4(unittest.TestCase):
+    """The host PRG end to end: LOAD"FORMAT",8 : RUN on a stock KERNAL, answer the prompts, read the result with c1541."""
+    def test_prg(self):
+        import subprocess
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        prg = os.path.join(dlab.BUILD, "fmtprg.prg")
+        print("E4: PRG %d bytes" % os.path.getsize(prg), file=sys.stderr)
+        im = os.path.join(dlab.BUILD, "fmt_e4.g64")
+        if os.path.exists(im):
+            os.unlink(im)
+        subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", prg, "format"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t0 = time.time()
+        v = Vice(im, warp=True, boot_device=None)
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            v.wait_for("device", timeout=30)
+            v.type('\n')
+            v.wait_for("name?", timeout=30)
+            v.type('hello\n')
+            v.wait_for("id (", timeout=30)
+            v.type('xy\n')
+            v.wait_for("(y/n)", timeout=30)
+            t1 = time.time()
+            v.type('y')
+            v.wait_for("done", timeout=900)
+            print("E4: format %.1f s wall (warp)" % (time.time() - t1), file=sys.stderr)
+            print("E4: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+        finally:
+            v.close()
+        out = subprocess.run(["c1541", "-attach", im, "-list"], capture_output=True, text=True).stdout
+        print("E4 list:\n%s" % out, file=sys.stderr)
+        self.assertIn('"hello', out)
+        self.assertIn("664 blocks free", out)
 
 
 if __name__ == "__main__":
