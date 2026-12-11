@@ -1,0 +1,64 @@
+# fast2 format utility (design, 2026-12-11)
+
+Status: design only; nothing built or run. Lane "fast format utility" of the KERNAL-PRG push (owner, 2026-12-11): a compact separate PRG bundled with the fast2 PRG, formatting 1541 and 1581 disks, "typical fast format" as the only speed bar, UX minimal but clear. Correctness on real hardware outranks bytes.
+
+## What it is
+
+`FORMAT` is a stock-KERNAL PRG (`LOAD"FORMAT",8,1`, `RUN`). It needs none of fast2's wire: the data it puts on the disk is generated in the drive, so the only host-to-drive traffic is a few hundred bytes of code and parameters. It uses the KERNAL's own `OPEN 15` / `M-W` / `M-R` and the DOS's job queue, so it runs the same with or without fast2 resident, on stock and JiffyDOS ROMs, and does not need the ATN link, silencers or a quiet bus. What it shares with fast2 is the drive-type test (below) and the habit of owning the GCR (our encoder tables, `enc2.s`).
+
+## UX flow
+
+```
+FAST2 FORMAT
+DEVICE 8? _                  Return = 8; 8 to 11
+1541 FOUND                   or 1581; anything else: "NOT A 1541 OR 1581", exit
+NAME? ________________       1 to 16 characters
+ID? __                       2 characters. Return alone = quick: new name, empty
+                             directory, no reformat (the DOS's `N0:name`); needs a
+                             formatted disk and is not fast2's business, but costs one line
+ERASE DEVICE 8? Y/N          only Y goes on
+TRACK 12/35                  one line, rewritten in place
+DONE: 664 BLOCKS FREE        or  ERROR 26 WRITE PROTECT ON  /  ERROR 21 NO SYNC, TRACK 7
+```
+
+RUN/STOP at any prompt exits. RUN/STOP during the format stops between two tracks, says `ABORTED: DISK NOT USABLE`, and leaves it so (a half-formatted disk is the honest state). The only error text is the DOS's own number and message for the codes a job can return (write protect 26, no sync 21, read/verify error 22/23, ID mismatch 29, no drive 74).
+
+Decisions taken (owner may overturn): 35 tracks on the 1541 (a 40-track option is a later flag, not UX now); device default 8, never the boot device implied silently; no volume-ID randomising; one confirmation, typed, never defaulted.
+
+## Drive-type handling
+
+The same signatures fast2 uses (`fast2.md`, "Krill's shape", measured in `busscan.s`): `M-R $E5C6` reads `'4'` on the 1541 family, `M-R $A6E9` reads `'8'` on a 1581 (stock 1541, 1541-II, JiffyDOS 1541-II ROM and the FNX-1591 all tell apart on hardware). Nothing else is formatted. This is the only thing shared with the triage lane's 1581 work, so it should stay one routine: I will post on the swarm bus before writing it and reuse theirs if it exists.
+
+## 1541 path
+
+The DOS does everything except the track. For each track 1..35 the host M-Ws a job into buffer 0's queue slot: code `$E0` (execute: the DOS starts the motor, seeks the head to the job's track, then calls the buffer), so head stepping, spin-up and `$22` stay the DOS's, and nothing is taken over (no reset to leave). The job code, M-W'd once to `$0300-$06FF` (buffers 0 to 3; no file open, only the command channel):
+
+1. write protect (`$1C00` bit 4) refuses with `$08`;
+2. builds the track's 10-byte GCR headers for its zone's sector count (21/19/18/17) from a 16-byte nybble table;
+3. writes one pass from the current angle: a sacrificial gap (it takes the overlap where the end of the write meets the start, so no header is cut), then per sector 5 sync, 10 header, 9 gap, 5 sync, the one 325-byte empty data image (`$07`, `$4B`, 255 x `$01`, checksum; generated once, as the DOS leaves a formatted sector), a tail gap sized per zone, the whole write at least one revolution at the slowest speed so no old sync or header survives;
+4. verifies in the next revolution: every header's sync and 8 decoded bytes against what was built, every data block's 325 raw bytes against the image (a `BVC`/`LDA $1C01`/`CMP` loop: it fits the 26-cycle byte of the fastest zone), the count of sectors found must equal the zone's;
+5. returns `$01` or the DOS code in the job status; the host `M-R`s it, prints the track, goes on.
+
+Timing target: 35 x (2 revolutions + about 80 ms of job and bus) about 17 s, against the DOS's `N0:` (to be measured here: VICE and the physical 1541; the FNX-1591's 1581 `N0:` took 96.8 s on 2026-12-02). The DOS's own gap values and the tail margin (a formatted disk's margin follows the speed of the drive that formatted it) are in `fast2.md`, "R4 measured" and `hardware-notes.md`; I take the DOS's numbers rather than tune.
+
+After the 35 tracks the **DOS writes the BAM and the directory sector** through `U2`, with the new ID `M-W`'d to `$12/$13` first (else the job loop reports 29), then `I0`. That keeps the layout the DOS's, and the same code serves the 1581.
+
+## 1581 path (second phase, riskier)
+
+The 1581 is a WD1770 and MFM: 80 cylinders x 2 sides, 10 x 512-byte sectors, headers by `Write Track`. Same shape: one job per physical track writes the track with the controller's `Write Track` command (no data crosses the wire), verifies with `Read Address` per sector and a `Read Sector` CRC check, returns a status. 160 revolutions at 200 ms is 32 s as a floor, so the target is about 40 s against 96.8 s measured for the DOS. Unknowns, none yet looked at, in order: the 1581 DOS's job codes and where it keeps them, its track layout (interleave, skew, gap values: from a ROM disassembly or from the D81 that the DOS formatted in VICE), and the track cache: **a 1581 keeps its header and BAM dirty in the cache and drops them at a reset** (`hardware-notes.md`, 2026-12-02), so the utility must leave the track (a `U1` of another track after the last write) before it says DONE. 1581 header, BAM and directory (track 40, sectors 0 to 3) again by `U2`. I will first measure `N0:` under VICE's 1581 and on the FNX-1591 baseline before building, and say plainly if the gap to a faster path is small.
+
+## Size
+
+Drive code about 450 bytes (1541), about 350 (1581, a guess); host about 900 (UI, BAM and directory image, drive probe, `M-W` loop, error text); the PRG about 1.5 to 2 KB, 8 blocks at most. The host side is plain code, not golfed; the drive side is tight because it is cycle-locked.
+
+## Test plan
+
+1. **Host, no emulator** (`make test-host` style): the Python reference of the GCR and the track image (`gcr.py` and `d64lay.py` already exist) against the drive code's tables under py65; the BAM and directory image against `tools/mkimage.py`'s.
+2. **VICE, the container** (`tools/ci/run.sh`, a few slots): a G64 and a D64 image each, filled with the stale pattern, formatted by the PRG; then (a) the DOS `LOAD"$"` and `V0` clean with 664 blocks free, (b) every one of the 683 sectors reads (`U1`), (c) fill the disk with files and read them back byte for byte, (d) the raw G64 tracks decoded in Python: sector count per zone, header checksums, gap lengths inside the DOS's range, no stale sync anywhere, (e) positive controls: a corrupted header the verify must catch, a write-protected image, an absent drive, RUN/STOP mid-format. Emulated time per format against the DOS's `N0:` in the same run. Then the 1581 analogues on a D81.
+3. **Hardware, last, under the `ultimate` lock and scheduled around the LOAD-perf push, which has priority:** physical JiffyDOS 1541 (the nibbler lesson, `hardware-notes.md`: verify by reading, do not trust a copy), drive A, the FNX-1591 for the 1581; format, `V0`, fill-and-read-back, a second format on the same disk (stale-sync test). The medium is ours to overwrite (owner, 2026-12-02).
+
+Not covered by any of it: a real 3.5-inch disk with marginal media, drives out of speed tolerance, ROMs other than stock and JiffyDOS.
+
+## Order of work
+
+1. Experiment: job `$E0` on buffer 0 under VICE (head position, return status, what the DOS does after), and the DOS's `N0:` time in VICE. 2. The 1541 drive code, tested on G64. 3. Host PRG and the BAM/directory step. 4. Hardware, one run. 5. The 1581 path, from its own measurements. Files: `experiments/fmt/` (lab, no contention with `experiments/gcr` or `loader/int`), a `make` or python build in the style of `ldtool.py`.
