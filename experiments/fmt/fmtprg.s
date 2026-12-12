@@ -158,7 +158,7 @@ sg1:    lda rbuf,y
         bcc sg1
         inx
         inx
-        cpx #20
+        cpx #30
         bcc sg0
         lda #<c_i0              ; a disk in it? (I0 answers 74 when not)
         sta ptr
@@ -167,12 +167,12 @@ sg1:    lda rbuf,y
         lda #2
         jsr send
         jsr rdline
-        lda buf
-        cmp #'0'
-        bne sgd
+        lda buf                 ; only 74 (drive not ready) refuses: a blank or foreign disk answers 21 to 23 or 71, and is what we are here for
+        cmp #'7'
+        bne sg2
         lda buf+1
-        cmp #'0'
-        beq sg2
+        cmp #'4'
+        bne sg2
 sgd:    lda #<s_nodisk
         ldy #>s_nodisk
         jsr puts
@@ -899,6 +899,8 @@ sig:     .word $c3d6             ; WRTRK
          .byte $a5, $88, $8d, $01, $60, $20, $e3, $cf
          .word $cbf4             ; CMD
          .byte $ea, $8d, $00, $60, $a9, $01, $2c, $00
+         .word $cdcc             ; DONE
+         .byte $a4, $83, $99, $02, $00, $a0, $80, $c9
 bs1:    .byte $12, 1, $41
 
 dev:    .byte 8

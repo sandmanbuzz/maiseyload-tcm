@@ -412,3 +412,33 @@ class F12(unittest.TestCase):
             v.close()
         self.assertEqual(before.split()[-1], "90")
         self.assertEqual(after.split()[-1], "0")
+
+
+class F13(unittest.TestCase):
+    """A never-formatted disk (all zero image: I0 answers an error other than 74): the PRG must format it, not refuse."""
+    def test_blank_disk(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        pimg = os.path.join(dlab.BUILD, "fmt_f13p.d64")
+        if os.path.exists(pimg):
+            os.unlink(pimg)
+        subprocess.run(["c1541", "-format", "prg,zz", "d64", pimg, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        img = os.path.join(dlab.BUILD, "fmt_f13.d81")
+        open(img, "wb").write(bytes(819200))
+        v = Vice(img, warp=True, boot_device=None, extra=["-drive8type", "1581", "-drive9type", "1541", "-9", pimg])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",9\n')
+            v.wait_for("ready.", timeout=60, after="loading")
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v.wait_for("done", timeout=240)
+            print("F13: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+        finally:
+            v.close()
+        out = subprocess.run(["c1541", "-attach", img, "-list"], capture_output=True, text=True).stdout
+        self.assertIn("3160 blocks free", out)
