@@ -125,9 +125,11 @@ pr1:    lda buf,x
         bne pr2
         lda buf+2,x
         cmp #'4'
-        beq is41
-        cmp #'8'
-        beq is81
+        bne pr3
+        jmp is41
+pr3:    cmp #'8'
+        bne pr2
+        jmp is81
 pr2:    inx
         cpx #40
         bcc pr1
@@ -135,10 +137,221 @@ nodrv:  lda #<s_nodrv
         ldy #>s_nodrv
         jsr puts
         jmp quit
-is81:   lda #<s_n81
-        ldy #>s_n81
+is81:   lda ilen
+        bne f81                 ; blank ID: quick, no cylinders
+        jmp bam
+f81:    lda #$1b                ; the 1581's job slot 8: code $0a, track/sector $1b, buffer $0b00
+        sta jts
+        lda #$0a
+        sta jca
+        lda #<s_up
+        ldy #>s_up
         jsr puts
-        jmp quit
+        lda #<drv81
+        sta ptr2
+        lda #>drv81
+        sta ptr2+1
+        lda #0
+        sta maddr
+        lda #$0b
+        sta maddr+1
+        lda #<drv81len
+        sta rem
+        lda #>drv81len
+        sta rem+1
+        jsr upload
+        lda #<s_cyl
+        ldy #>s_cyl
+        jsr puts
+        sec
+        jsr PLOT
+        stx prow
+        sty pcol
+        lda #1                  ; exec job $e0 at track 1: the drive formats all 80 cylinders in one go, with its
+        sta jt                  ; interrupts off, so the bus is not touched; it pulses DATA once per cylinder, CLK
+        lda #0                  ; when done, CLK+DATA on an error (read at $dd00, relative to the idle level)
+        sta jt+1
+        lda #$e0
+        sta jc
+        lda #0
+        sta cyl
+        jsr post
+        lda #4
+        jsr wj
+        sei
+        lda $dd00
+        and #$c0
+        sta idle
+pl0:    lda #0
+        sta acc
+        lda #8
+        sta tmo
+        ldx #0
+        ldy #0
+pl1:    lda $dd00
+        and #$c0
+        eor idle
+        bne pl2
+        dey
+        bne pl1
+        dex
+        bne pl1
+        dec tmo
+        bne pl1
+        beq pend                ; no pulse for about 7 s: give up waiting
+pl2:    ora acc
+        sta acc
+        lda $dd00
+        and #$c0
+        eor idle
+        bne pl2
+        lda acc
+        cmp #$80
+        bne pl4
+        inc cyl                 ; one cylinder done
+        clc
+        ldx prow
+        ldy pcol
+        jsr PLOT
+        lda cyl
+        jsr dec2
+        lda cyl
+        cmp #81
+        bcc pl0
+        bcs pend
+pl4:    cmp #$40
+        beq pend
+        cmp #$c0
+        bne pl0                 ; noise: keep listening
+pend:   cli
+        lda #20
+        sta tmo
+pe0:    lda #30
+        jsr wj
+        lda #0                  ; the DOS's job status (0 or >= $80: not yet)
+        sta maddr+1
+        lda jca
+        sta maddr
+        jsr mr
+        lda rbuf
+        beq pe2
+        bmi pe2
+        bpl pe3
+pe2:    dec tmo
+        bne pe0
+pe3:    lda cyl
+        sta trk
+        lda rbuf
+        cmp #1
+        beq h81
+        bpl pe1
+        lda #2                  ; never finished
+pe1:    jmp jerr
+; the header: zero the buffer, then the DOS's header fields, write track 40 sector 0
+h81:    lda #13
+        jsr CHROUT
+        lda #0
+        sta maddr
+        lda #$0b
+        sta maddr+1
+        lda #<zero
+        sta ptr2
+        lda #>zero
+        sta ptr2+1
+        lda #8
+        sta zc
+z1:     lda #32
+        jsr mw
+        lda maddr
+        clc
+        adc #32
+        sta maddr
+        dec zc
+        bne z1
+        lda #0
+        sta maddr
+        lda #<hd1
+        sta ptr2
+        lda #>hd1
+        sta ptr2+1
+        lda #4
+        jsr mw
+        ldx #0
+hb1:    cpx nlen
+        bcs hb2
+        lda name,x
+        bne hb3
+hb2:    lda #$a0
+hb3:    sta buf,x
+        inx
+        cpx #16
+        bcc hb1
+        lda #$a0
+        sta buf+16
+        sta buf+17
+        sta buf+20
+        sta buf+23
+        sta buf+24
+        lda id1
+        sta buf+18
+        lda id2
+        sta buf+19
+        lda #'3'
+        sta buf+21
+        lda #'D'
+        sta buf+22
+        lda #4
+        sta maddr
+        lda #<buf
+        sta ptr2
+        lda #>buf
+        sta ptr2+1
+        lda #25
+        jsr mw
+        lda #40
+        ldx #$90
+        jsr job
+        cmp #2                  ; the 1581's write job leaves 0 for ok
+        bcc bm0
+        jmp jerr
+bm0:    ldx #3                  ; the quick N0 takes the ID from the first BAM sector: its link, 'D', ~'D', the ID, flags
+bm1x:   lda hd2,x
+        sta buf,x
+        dex
+        bpl bm1x
+        lda id1
+        sta buf+4
+        lda id2
+        sta buf+5
+        lda #$c0
+        sta buf+6
+        lda #0
+        sta buf+7
+        sta maddr
+        lda #$0b
+        sta maddr+1
+        lda #<zero              ; clear the header's leftovers first (bytes 0-31)
+        sta ptr2
+        lda #>zero
+        sta ptr2+1
+        lda #32
+        jsr mw
+        lda #<buf
+        sta ptr2
+        lda #>buf
+        sta ptr2+1
+        lda #8
+        jsr mw
+        lda #40
+        sta jt
+        lda #1
+        sta jt+1
+        lda #$90
+        sta jc
+        jsr post
+        lda #64
+        jsr wj
+        jmp bam
 is41:   lda ilen
         bne full                ; blank ID: quick, no tracks
         jmp bam
@@ -146,6 +359,18 @@ full:
         lda #<s_up
         ldy #>s_up
         jsr puts
+        lda #<drv
+        sta ptr2
+        lda #>drv
+        sta ptr2+1
+        lda #0
+        sta maddr
+        lda #3
+        sta maddr+1
+        lda #<drvlen
+        sta rem
+        lda #>drvlen
+        sta rem+1
         jsr upload
         lda #$e0                ; the ID, for the drive code
         sta maddr
@@ -295,6 +520,9 @@ je1:    pha
         pla
         cmp #6
         bne je2
+        lda jts
+        cmp #6
+        bne je2
         lda #$e7                ; verify failed: where (sectors left, header pointer, byte, y, header or data)
         sta maddr
         lda #6
@@ -324,18 +552,7 @@ quit:   lda #13
         rts
 
 ; ---- the drive side: upload and one job
-upload: lda #<drv
-        sta ptr2
-        lda #>drv
-        sta ptr2+1
-        lda #0
-        sta maddr
-        lda #3
-        sta maddr+1
-        lda #<drvlen
-        sta rem
-        lda #>drvlen
-        sta rem+1
+upload:                         ; ptr2 -> code, maddr = drive address, rem = length
 up1:    lda #32
         ldx rem+1
         bne up2
@@ -374,36 +591,15 @@ job:    sta jt                  ; a = track, x = job code; returns the DOS statu
         bne jq
         lda #$ff
 jq:     sta jt+1
-        lda #6
-        sta maddr
-        lda #0
-        sta maddr+1
-        lda #<jt
-        sta ptr2
-        lda #>jt
-        sta ptr2+1
-        lda #2
-        jsr mw
-        lda #0
-        sta maddr
-        lda #<jc
-        sta ptr2
-        lda #>jc
-        sta ptr2+1
-        lda #1
-        jsr mw
-        jsr RDTIM               ; no bus traffic while the job runs inside the drive's IRQ: wait 64 jiffies (a = low byte)
-        sta jw
-jw1:    jsr RDTIM
-        sec
-        sbc jw
-        cmp #64
-        bcc jw1
+        jsr post
+        lda #64                 ; no bus traffic while the job runs inside the drive's IRQ
+        jsr wj
         ldy #200
 jp1:    sty jw
         lda #0
-        sta maddr
         sta maddr+1
+        lda jca
+        sta maddr
         jsr mr
         ldy jw
         lda rbuf
@@ -423,6 +619,36 @@ jdone:  cmp #1
         lda #2                  ; ok without our echo: not our code that ran
 jx:     rts
 jok:    lda #1
+        rts
+
+post:   lda jts                 ; track/sector, then the job code
+        sta maddr
+        lda #0
+        sta maddr+1
+        lda #<jt
+        sta ptr2
+        lda #>jt
+        sta ptr2+1
+        lda #2
+        jsr mw
+        lda jca
+        sta maddr
+        lda #<jc
+        sta ptr2
+        lda #>jc
+        sta ptr2+1
+        lda #1
+        jsr mw
+        rts
+
+wj:     sta wn                  ; wait a jiffies (at most 255)
+        jsr RDTIM
+        sta jw
+wj1:    jsr RDTIM
+        sec
+        sbc jw
+        cmp wn
+        bcc wj1
         rts
 
 mw:     sta mlen
@@ -564,7 +790,7 @@ d22:    jsr CHROUT
         pla
         jmp CHROUT
 
-s_title: .byte "FAST FORMAT 1541", 13, 13, 0
+s_title: .byte "FAST FORMAT", 13, 13, 0
 s_dev:   .byte "DEVICE (8)? ", 0
 s_name:  .byte "NAME? ", 0
 s_id:    .byte "ID (BLANK: QUICK)? ", 0
@@ -579,7 +805,7 @@ s_ontrk: .byte " ON TRACK ", 0
 s_wp:    .byte "DISK IS WRITE PROTECTED", 0
 s_stop:  .byte "STOPPED", 0
 s_nodrv: .byte "NO 1541 OR 1581 THERE", 0
-s_n81:   .byte "1581: NOT YET", 0
+s_cyl:   .byte "CYLINDER ", 0
 c_ui:    .byte "UI"
 bs1:    .byte $12, 1, $41
 
@@ -598,6 +824,17 @@ rem:    .word 0
 jt:     .byte 0, 0
 jc:     .byte 0
 jw:     .byte 0
+jts:    .byte 6                 ; the drive's job slot: track/sector address, job code address
+jca:    .byte 0
+wn:     .byte 0
+cyl:    .byte 0
+idle:   .byte 0
+acc:    .byte 0
+tmo:    .byte 0
+zc:     .byte 0
+hd1:    .byte $28, 3, $44, 0
+hd2:    .byte $28, 2, $44, $bb
+zero:   .res 32
 retry:  .byte 0
 rbuf:   .res 8
 name:   .res 16
@@ -610,3 +847,5 @@ drv:
         .incbin "../../build/fmt1541.bin"
         .endif
 drvlen = * - drv
+drv81:  .incbin "../../build/fmt1581.bin"
+drv81len = * - drv81

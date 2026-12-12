@@ -160,3 +160,117 @@ class F4(unittest.TestCase):
         print("F4: sectors not zero: %d, first %s" % (len(nz), nz[:10]), file=sys.stderr)
         self.assertEqual(r, 1)
         self.assertEqual(nz, [])
+
+
+class F5(unittest.TestCase):
+    """The whole PRG on a D81 full of $5A in VICE 1581 (real DOS ROM): name hello, id xy; then the image has the
+    directory, 3160 blocks free, and nothing but track 40 sectors 0-3 is non-zero."""
+    WARP = True
+
+    def test_prg(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        img = blank_d81("f5", name="stale", ident="zz")
+        with open(img, "r+b") as f:
+            f.write(bytes([0x5a]) * 819200)
+        subprocess.run(["c1541", "-format", "stale,zz", "d81", img, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        v = Vice(img, warp=self.WARP, boot_device=None, extra=["-drive8type", "1581"])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            v.wait_for("device", timeout=30)
+            v.type('\n')
+            v.wait_for("name?", timeout=30)
+            v.type('hello\n')
+            v.wait_for("id (", timeout=30)
+            v.type('xy\n')
+            v.wait_for("(y/n)", timeout=30)
+            t1 = time.time()
+            v.type('y')
+            try:
+                v.wait_for("done", timeout=240)
+            except TimeoutError as e:
+                print("F5: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+                v.sock.sendall(b"\n")
+                v._running = True
+                for c in ("device 8:", "m 8:0000 8:001f", "r"):
+                    print("F5 dbg %s: %s" % (c, v._cmd(c)), file=sys.stderr)
+                raise
+            print("F5: %.1f s wall; screen: %s" % (time.time() - t1, [l for l in v.screen_lines() if l.strip()]), file=sys.stderr)
+        finally:
+            v.close()
+        out = subprocess.run(["c1541", "-attach", img, "-list"], capture_output=True, text=True).stdout
+        print("F5 list:\n%s" % out, file=sys.stderr)
+        d = open(img, "rb").read()
+        nz = [(i // 256 // 40 + 1, i // 256 % 40) for i in range(0, len(d), 256) if any(d[i:i + 256])]
+        print("F5: non-zero sectors: %s" % nz, file=sys.stderr)
+        for s_ in range(4):
+            print("F5: T40/%d %s" % (s_, d[sec_off(40, s_):sec_off(40, s_) + 40].hex()), file=sys.stderr)
+        self.assertIn('"hello', out)
+        self.assertIn("3160 blocks free", out)
+        self.assertEqual([x for x in nz if x[0] != 40 or x[1] > 3], [])
+
+
+class F6(unittest.TestCase):
+    """Job $90 (write) of track 40 sector 0 from buffer 8: which status does the 1581 DOS leave, and is the sector written?"""
+    def test_write_job(self):
+        img = blank_d81("f6")
+        L = dlab.DLab(img, extra=["-drive8type", "1581"])
+        try:
+            L.poke(0x0b00, bytes([0x28, 3, 0x44, 0]) + bytes([0x41]) * 28)
+            L.poke(0x1b, bytes((40, 0)))
+            L.poke(0x0a, b"\x90")
+            r = 0x90
+            for _ in range(20):
+                L.go(2.0)
+                r = L.peek(0x0a, 0x0a)[0]
+                if r < 0x80:
+                    break
+            print("F6: job status $%02x" % r, file=sys.stderr)
+        finally:
+            L.close()
+        d = open(img, "rb").read()
+        print("F6: T40/0 %s" % d[sec_off(40, 0):sec_off(40, 0) + 16].hex(), file=sys.stderr)
+
+
+class F7(unittest.TestCase):
+    """Where does the 1581 DOS keep the disk ID? Full N0:lab,qz, then find 'qz' in the drive's RAM."""
+    def test_id_location(self):
+        img = blank_d81("f7", name="old", ident="aa")
+        L = dlab.DLab(img, extra=["-drive8type", "1581"])
+        try:
+            L.v._cmd("x")
+            L.v.type('print#15,"n0:lab,qz":input#15,a,b$:poke828,a+1\n')
+            for _ in range(60):
+                time.sleep(3)
+                got = L.v._cmd("m c:033c c:033c")
+                L.v._cmd("x")
+                if not re.search(r">C:033c\s+00", got):
+                    break
+            L.v.sock.sendall(b"\n")
+            L.v._running = True
+            L.v._cmd("device 8:")
+            m = L.peek(0, 0x1fff)
+            hits = [hex(i) for i in range(len(m) - 1) if m[i] == 0x51 and m[i + 1] == 0x5a]
+            print("F7: 'qz' hits (petscii upper 51 5a): %s" % hits, file=sys.stderr)
+            hits = [hex(i) for i in range(len(m) - 1) if m[i] == 0x71 and m[i + 1] == 0x7a]
+            print("F7: 'qz' hits (71 7a): %s" % hits, file=sys.stderr)
+        finally:
+            L.close()
+
+
+class F8(F3):
+    """Quick N0:name on a full stub with ID 'xy' at $16: does the DOS keep it?"""
+    def test_stubs(self):
+        st = bytearray(256)
+        st[0:4] = bytes([40, 3, 0x44, 0])
+        st[4:20] = b"\xa0" * 16
+        st[0x14:0x16] = b"\xa0\xa0"
+        st[0x16:0x18] = b"xy"
+        st[0x18:0x1d] = bytes([0xa0, 0x33, 0x44, 0xa0, 0xa0])
+        d = self.run_n("f8", bytes(st), cmd='i0":print#15,"n0:newname')
+        print("F8: T40/0 id %s" % d[sec_off(40, 0) + 0x16:sec_off(40, 0) + 0x18].hex(), file=sys.stderr)
