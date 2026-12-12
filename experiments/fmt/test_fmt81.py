@@ -122,3 +122,41 @@ class F3(unittest.TestCase):
     def test_stubs(self):
         self.run_n("f3a", bytes([40, 3, 0x44, 0]))
         self.run_n("f3b", bytes([0x5a]) * 4)
+
+
+CODE81 = os.path.join(dlab.BUILD, "fmt1581.bin")
+
+
+def make81():
+    subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt",
+                    "../../build/fmt1581.bin"], check=True)
+
+
+class F4(unittest.TestCase):
+    """The 1581 drive code as job $E0 in buffer 8 on a D81 full of $5A: it finishes with status 1, and every
+    sector of the image reads zero afterwards."""
+    def test_format(self):
+        make81()
+        img = blank_d81("f4")
+        with open(img, "r+b") as f:
+            f.write(bytes([0x5a]) * 819200)
+        L = dlab.DLab(img, extra=["-drive8type", "1581"])
+        try:
+            L.poke(0x0b00, open(CODE81, "rb").read())
+            L.poke(0x1b, bytes((1, 0)))
+            L.poke(0x0a, b"\xe0")
+            r = 0xe0
+            for _ in range(60):
+                L.go(5.0)
+                r = L.peek(0x0a, 0x0a)[0]
+                cyl = L.peek(0x0b00 + 0xe0, 0x0b00 + 0xe0)[0] if False else None
+                if r < 0x80:
+                    break
+            print("F4: job status $%02x" % r, file=sys.stderr)
+        finally:
+            L.close()
+        d = open(img, "rb").read()
+        nz = [(i // 256 // 40 + 1, i // 256 % 40) for i in range(0, len(d), 256) if any(d[i:i + 256])]
+        print("F4: sectors not zero: %d, first %s" % (len(nz), nz[:10]), file=sys.stderr)
+        self.assertEqual(r, 1)
+        self.assertEqual(nz, [])
