@@ -307,3 +307,108 @@ class F9(unittest.TestCase):
             self.assertTrue(any("error" in l and " 6 " in l for l in scr), scr)
         finally:
             v.close()
+
+
+class F10(unittest.TestCase):
+    """A write-protected D81: the PRG says so, writes nothing, and ends at READY."""
+    def test_write_protected(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        img = blank_d81("f10", name="stale", ident="zz")
+        subprocess.run(["c1541", "-attach", img, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        before = open(img, "rb").read()
+        os.chmod(img, 0o444)
+        v = Vice(img, warp=True, boot_device=None, extra=["-attach8ro", "-drive8type", "1581"])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            try:
+                v.wait_for("ready.", timeout=60, after="(y/n)")
+            finally:
+                print("F10: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+        finally:
+            v.close()
+            os.chmod(img, 0o644)
+        self.assertEqual(open(img, "rb").read(), before)
+
+
+class F11(unittest.TestCase):
+    """No disk in the 1581 (detached after the PRG is loaded): the PRG says so before it sends any drive code."""
+    def test_no_disk(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        img = blank_d81("f11", name="stale", ident="zz")
+        subprocess.run(["c1541", "-attach", img, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        v = Vice(img, warp=True, boot_device=None, extra=["-drive8type", "1581"])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v._cmd("detach 8")
+            v.type("y")
+            try:
+                v.wait_for("no disk", timeout=60)
+            finally:
+                print("F11: screen: %s" % [l for l in v.screen_lines() if l.strip()], file=sys.stderr)
+        finally:
+            v.close()
+
+
+class F12(unittest.TestCase):
+    """The DOS's track cache: read a sector of track 5 (cached) from a $5A disk, format, read it again: it must be 0, not $5A.
+    The PRG and a small BASIC checker are loaded from a 1541 at device 9 so that loading does not replace the 1581's cache."""
+    def test_stale_cache(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        img = blank_d81("f12", name="stale", ident="zz")
+        with open(img, "r+b") as f:
+            f.write(bytes([0x5a]) * 819200)
+        txt = os.path.join(dlab.BUILD, "fmt_f12.txt")
+        open(txt, "w").write('10 open15,8,15:open2,8,2,"#"\n20 print#15,"u1:2 0 5 3":print#15,"b-p:2 0"\n'
+                             '30 get#2,a$:print"v=";asc(a$+chr$(0)):close2:close15\n')
+        chk = os.path.join(dlab.BUILD, "fmt_f12.prg")
+        subprocess.run(["petcat", "-w2", "-o", chk, "--", txt], check=True, capture_output=True)
+        pimg = os.path.join(dlab.BUILD, "fmt_f12p.d64")
+        if os.path.exists(pimg):
+            os.unlink(pimg)
+        subprocess.run(["c1541", "-format", "prg,zz", "d64", pimg, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format",
+                        "-write", chk, "chk"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        v = Vice(img, warp=True, boot_device=None, extra=["-drive8type", "1581", "-drive9type", "1541", "-9", pimg])
+        try:
+            v.wait_for("ready.", timeout=60)
+
+            def check():
+                v.type('load"chk",9\n')
+                v.wait_for("ready.", timeout=60, after="loading")
+                v.type("run\n")
+                v.wait_for("v=", timeout=60, after="run")
+                return [l for l in v.screen_lines() if l.startswith("v=")][-1]
+            before = check()
+            v.type('load"format",9\n')
+            v.wait_for("ready.", timeout=60, after="loading")
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v.wait_for("done", timeout=240)
+            v.wait_for("ready.", timeout=30, after="done")
+            after = check()
+            print("F12: before %r after %r" % (before, after), file=sys.stderr)
+        finally:
+            v.close()
+        self.assertEqual(before.split()[-1], "90")
+        self.assertEqual(after.split()[-1], "0")

@@ -140,7 +140,48 @@ nodrv:  lda #<s_nodrv
 is81:   lda ilen
         bne f81                 ; blank ID: quick, no cylinders
         jmp bam
-f81:    jsr RDTIM               ; start time (the elapsed seconds are printed at the end)
+f81:    ldx #0                  ; the ROM must be the one the drive code was written for: 8 bytes at each routine it calls
+sg0:    stx zc
+        lda sig,x
+        sta maddr
+        lda sig+1,x
+        sta maddr+1
+        jsr mr
+        ldx zc
+        ldy #0
+sg1:    lda rbuf,y
+        cmp sig+2,x
+        bne sgb
+        inx
+        iny
+        cpy #8
+        bcc sg1
+        inx
+        inx
+        cpx #20
+        bcc sg0
+        lda #<c_i0              ; a disk in it? (I0 answers 74 when not)
+        sta ptr
+        lda #>c_i0
+        sta ptr+1
+        lda #2
+        jsr send
+        jsr rdline
+        lda buf
+        cmp #'0'
+        bne sgd
+        lda buf+1
+        cmp #'0'
+        beq sg2
+sgd:    lda #<s_nodisk
+        ldy #>s_nodisk
+        jsr puts
+        jmp quit
+sgb:    lda #<s_badrom
+        ldy #>s_badrom
+        jsr puts
+        jmp quit
+sg2:    jsr RDTIM               ; start time (the elapsed seconds are printed at the end)
         sta t0
         stx t0+1
         lda #$1b                ; the 1581's job slot 8: code $0a, track/sector $1b, buffer $0b00
@@ -850,7 +891,14 @@ s_wp:    .byte "DISK IS WRITE PROTECTED", 0
 s_stop:  .byte "STOPPED", 0
 s_nodrv: .byte "NO 1541 OR 1581 THERE", 0
 s_cyl:   .byte "CYLINDER ", 0
+s_nodisk: .byte "NO DISK", 0
+s_badrom: .byte "UNKNOWN 1581 ROM", 0
 c_ui:    .byte "UI"
+c_i0:    .byte "I0"
+sig:     .word $c3d6             ; WRTRK
+         .byte $a5, $88, $8d, $01, $60, $20, $e3, $cf
+         .word $cbf4             ; CMD
+         .byte $ea, $8d, $00, $60, $a9, $01, $2c, $00
 bs1:    .byte $12, 1, $41
 
 dev:    .byte 8

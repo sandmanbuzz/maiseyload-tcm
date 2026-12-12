@@ -56,7 +56,12 @@ start:  sei
         lda cmd_rst             ; track 0, as the DOS's own restore does it
         jsr CMD
         jsr WAITIDLE
-        lda #0
+        lda $6000               ; the restore must end on track 0 (TR00)
+        and #4
+        bne r0
+        lda #2
+        jmp fail
+r0:     lda #0
         sta cur
         sta want
         sta cyl
