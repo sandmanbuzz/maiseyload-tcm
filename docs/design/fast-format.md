@@ -1,6 +1,6 @@
 # fast2 format utility (design, 2026-12-11)
 
-Status: the 1541 path is built, runs in VICE and on the physical JiffyDOS 1541 (lab results and hardware results below); the 1581 path is not started. Lane "fast format utility" of the KERNAL-PRG push (owner, 2026-12-11): a compact separate PRG bundled with the fast2 PRG, formatting 1541 and 1581 disks, "typical fast format" as the only speed bar, UX minimal but clear. Correctness on real hardware outranks bytes.
+Status: the 1541 path is built, runs in VICE and on the physical JiffyDOS 1541 (lab results and hardware results below); the 1581 path is built and runs in VICE and on the FNX-1591 (section "1581 results"). Lane "fast format utility" of the KERNAL-PRG push (owner, 2026-12-11): a compact separate PRG bundled with the fast2 PRG, formatting 1541 and 1581 disks, "typical fast format" as the only speed bar, UX minimal but clear. Correctness on real hardware outranks bytes.
 
 ## What it is
 
@@ -83,3 +83,13 @@ Setup: C64 Ultimate, JiffyDOS KERNAL, NTSC-50, 1 MHz, the Ultimate's own drives 
 - **The 1 failure:** error 6 (verify mismatch) on track 35, in the first series after a single good run, before the failure diagnostics existed (the error line now carries sectors left, header pointer, byte, y and header-or-data). It did not recur in 25 later runs. Unexplained; the margin on zone 0 is about 96 bytes of a revolution, which is thin for a drive off-speed. The PRG now retries a track once on any failure (the verify is what makes a retry safe); the retry has not been seen to fire on hardware.
 - **Wall time** from Y to DONE on hardware was not isolated (the harness waits a fixed 75 s); VICE real-speed figure is 49.1 s against 89.2 s for the DOS.
 - **Not run:** the 1581, the no-disk case, RUN/STOP.
+
+## 1581 results (VICE 1581 and the FNX-1591 at device 10, 2026-12-11; `experiments/fmt/fmt1581.s`, `fmtprg.s`)
+
+- **Shape.** One exec job (`$E0`) in slot 8 (`$0B00`, 234 bytes) formats all 80 cylinders: its own step command, then per side the DOS's own `SIDESEL`, `RESETPTR`, `WRTRK` (`$C3D6`) with the DOS's parameters, then a verify. Same ROM addresses on the FNX as stock (a ROM dump over `M-R` matches at every address used). No data crosses the wire.
+- **Progress without bus traffic.** The drive pulses DATA once per cylinder, CLK when done, CLK+DATA on error; the host samples `$DD00` with interrupts off and never touches the bus while the job runs (a DMA or an IEC byte mid-job is how the 1541 harness once hung). After the pulse the host reads the job status by `M-R`.
+- **Header, BAM, ID.** The DOS's quick `N0:name` takes the ID from the first BAM sector (T40/1, bytes 4 and 5), not from the header, and needs the header block `28 03 44 00`: the host writes a header, name and ID, and a stub BAM sector with the ID, by write jobs `$90` (status 0 means ok on the 1581), then runs the quick `N0`. A format with a blank ID is exactly that quick `N0`.
+- **Verify** (`VERIFY` segment at `$0A00`, buffer 7, 70 bytes, uploaded separately because the main code fills its page): after each side's write, sectors 1 to 10 are read back with `$80`, the data register drained at 16 us per byte, any non-zero byte or a status bit in `$1C` (RNF, CRC, lost data) gives error 6. Negative control F9: drive code writing `$11` instead of 0 gives "error 6 on track 0" and no "done".
+- **Time.** VICE has no timing evidence. FNX: 63 s without verify, 79 s with (two revolutions per side-track plus about 2.5 for the verify), against 96.8 s for the DOS `N0:`. The floor of 32 s in the plan above was optimistic: the write job itself takes two revolutions per side.
+- **Hardware.** 8 runs on the FNX (2 and 1 without verify, 5 with: all 79 s with verify), every one done, `validate` ok, name and 3160 blocks free right; after the last, `U1` of all 3200 sectors: "bad 0". (The harness's first readall said finished on the word "bad" in the program listing; fixed to match the printed result line.) `U0>` must not be sent to the FNX (it stops answering).
+- **Not run:** write protect, no disk, stale-cache test, RUN/STOP on the 1581.

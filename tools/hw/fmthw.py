@@ -10,6 +10,7 @@ drive's IRQ). Then the screen must say DONE, and BASIC asks the drive to VALIDAT
 The disk in the physical drive is OVERWRITTEN every run (owner: all hardware-side media is ours).
 Takes the ultimate lock, quiets the bus, restores the configuration. Exit: 0 all runs good; 1 a run failed; 2 refused."""
 import argparse
+import re
 import json
 import os
 import signal
@@ -97,11 +98,11 @@ def readall(u, a, log, sleep):
     text = ""
     for _ in range(10):
         text = dtbhw.screen(u).lower()
-        if "bad" in text:
+        if re.search(r"^bad\s*\d", text, re.M):
             break
         sleep(30)
     log("readall screen:\n%s" % "\n".join(lines(text)))
-    return {"finished": "bad" in text, "bad0": "bad 0" in text}
+    return {"finished": bool(re.search(r"^bad\s*\d", text, re.M)), "bad0": bool(re.search(r"^bad\s*0\s*$", text, re.M))}
 
 
 def main(argv=None):
