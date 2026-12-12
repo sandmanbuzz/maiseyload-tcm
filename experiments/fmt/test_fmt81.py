@@ -274,3 +274,36 @@ class F8(F3):
         st[0x18:0x1d] = bytes([0xa0, 0x33, 0x44, 0xa0, 0xa0])
         d = self.run_n("f8", bytes(st), cmd='i0":print#15,"n0:newname')
         print("F8: T40/0 id %s" % d[sec_off(40, 0) + 0x16:sec_off(40, 0) + 0x18].hex(), file=sys.stderr)
+
+
+class F9(unittest.TestCase):
+    """Negative control: the drive code writes $11 instead of zero. The verify must say 6 and the PRG must not say DONE."""
+    def test_verify_fails(self):
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        b = dlab.BUILD
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1581.bin", "../../build/fmt1541.bin"], check=True)
+        subprocess.run(["ca65", "-DFAULT81", "fmt1581.s", "-o", os.path.join(b, "fmt1581f.o")], check=True, cwd=here)
+        subprocess.run(["ld65", "-C", os.path.join(here, "fmt1581.cfg"), os.path.join(b, "fmt1581f.o"), "-o", os.path.join(b, "fmt1581f.bin")], check=True, cwd=here)
+        subprocess.run(["ca65", "-DFAULT81", "fmtprg.s", "-o", os.path.join(b, "fmtprgf.o")], check=True, cwd=here)
+        subprocess.run(["ld65", "-C", os.path.join(here, "fmtprg.cfg"), os.path.join(b, "fmtprgf.o"), "-o", os.path.join(b, "fmtprgf.prg")], check=True, cwd=here)
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1581.bin"], check=True)   # restore the good verify bin
+        img = blank_d81("f9", name="stale", ident="zz")
+        subprocess.run(["c1541", "-format", "stale,zz", "d81", img, "-write", os.path.join(b, "fmtprgf.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        v = Vice(img, warp=True, boot_device=None, extra=["-drive8type", "1581"])
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            for want, text in (("device", "\n"), ("name?", "hello\n"), ("id (", "xy\n"), ("(y/n)", "y")):
+                v.wait_for(want, timeout=30)
+                v.type(text)
+            v.wait_for("on track", timeout=240)
+            scr = [l for l in v.screen_lines() if l.strip()]
+            print("F9: screen: %s" % scr, file=sys.stderr)
+            self.assertFalse(any("done" in l for l in scr))
+            self.assertTrue(any("error" in l and " 6 " in l for l in scr), scr)
+        finally:
+            v.close()

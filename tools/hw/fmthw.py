@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The fast formatter (build/fmtprg.prg, experiments/fmt) on the physical 1541 at device 8, N times.
+"""The fast formatter (build/fmtprg.prg, experiments/fmt) on the physical 1541 at device 8 (--dev 10: the 1581), N times.
 
     python3 tools/hw/fmthw.py [--runs 3] [--readall] [--std ntsc|pal]
 
@@ -24,11 +24,17 @@ import ultimate  # noqa: E402
 
 PRG = os.path.join(loadkit.ROOT, "build", "fmtprg.prg")
 READALL = [
-    '10 open15,8,15:open2,8,2,"#":b=0',
+    '10 open15,%d,15:open2,%d,2,"#":b=0',
     "20 fort=1to35:n=17:ift<31thenn=18",
     "30 ift<25thenn=19",
     "40 ift<18thenn=21",
     '50 fors=0ton-1:print#15,"u1:2 0";t;s:input#15,e:ife>0thenb=b+1:print"err";e;t;s',
+    '60 next:next:print"bad";b:close2:close15',
+]
+READALL81 = [
+    '10 open15,%d,15:open2,%d,2,"#":b=0',
+    "20 fort=1to80:fors=0to39",
+    '50 print#15,"u1:2 0";t;s:input#15,e:ife>0thenb=b+1:print"err";e;t;s',
     '60 next:next:print"bad";b:close2:close15',
 ]
 
@@ -48,7 +54,7 @@ def one(u, n, a, log, sleep):
     dtbhw.line(u, "run", sleep)
     sleep(3)
     name, ident = "HW%d" % n, "H%d" % (n % 10)
-    for answer in ("", name, ident):
+    for answer in ("" if a.dev == 8 else str(a.dev), name, ident):
         dtbhw.line(u, answer, sleep)
     dtbhw.keys(u, b"Y", sleep)
     t0 = time.time()
@@ -66,10 +72,10 @@ def one(u, n, a, log, sleep):
     if not r["done"]:
         return r
     dtbhw.line(u, "new", sleep)
-    dtbhw.line(u, '10 open15,8,15,"v0":input#15,e,m$,t,s:print"val";e;m$:close15', sleep)
+    dtbhw.line(u, '10 open15,%d,15,"v0":input#15,e,m$,t,s:print"val";e;m$:close15' % a.dev, sleep)
     dtbhw.line(u, "run", sleep)
     sleep(25)
-    dtbhw.line(u, 'load"$",8', sleep)
+    dtbhw.line(u, 'load"$",%d' % a.dev, sleep)
     sleep(8)
     dtbhw.line(u, "list", sleep)
     sleep(2)
@@ -77,14 +83,14 @@ def one(u, n, a, log, sleep):
     log("run %d after validate and directory:\n%s" % (n, "\n".join(lines(text))))
     r["valid"] = "val 0" in text.replace("  ", " ") or "val 0" in text
     r["name"] = name.lower() in text
-    r["free"] = "664 blocks free" in text
+    r["free"] = ("3160" if a.dev >= 10 else "664") + " blocks free" in text
     return r
 
 
 def readall(u, a, log, sleep):
     dtbhw.line(u, "new", sleep)
-    for x in READALL:
-        dtbhw.line(u, x, sleep)
+    for x in (READALL81 if a.dev >= 10 else READALL):
+        dtbhw.line(u, x.replace("%d", str(a.dev)) if "%d" in x else x, sleep)
     dtbhw.line(u, "run", sleep)
     log("readall: 683 U1 reads, no contact for %d s" % a.readall_wait)
     sleep(a.readall_wait)
@@ -102,6 +108,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--std", choices=sorted(dtbhw.MODES), default="ntsc")
+    ap.add_argument("--dev", type=int, default=8, help="the drive: 8 is the 1541; 10 and up is taken for the 1581 (FNX)")
     ap.add_argument("--wait", type=int, default=75)
     ap.add_argument("--readall", action="store_true")
     ap.add_argument("--keep-going", action="store_true", help="a failed run does not end the series (a soak counts failures)")

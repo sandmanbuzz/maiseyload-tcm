@@ -140,7 +140,10 @@ nodrv:  lda #<s_nodrv
 is81:   lda ilen
         bne f81                 ; blank ID: quick, no cylinders
         jmp bam
-f81:    lda #$1b                ; the 1581's job slot 8: code $0a, track/sector $1b, buffer $0b00
+f81:    jsr RDTIM               ; start time (the elapsed seconds are printed at the end)
+        sta t0
+        stx t0+1
+        lda #$1b                ; the 1581's job slot 8: code $0a, track/sector $1b, buffer $0b00
         sta jts
         lda #$0a
         sta jca
@@ -158,6 +161,19 @@ f81:    lda #$1b                ; the 1581's job slot 8: code $0a, track/sector 
         lda #<drv81len
         sta rem
         lda #>drv81len
+        sta rem+1
+        jsr upload
+        lda #<drv81v            ; the verify routine, in buffer 7
+        sta ptr2
+        lda #>drv81v
+        sta ptr2+1
+        lda #0
+        sta maddr
+        lda #$0a
+        sta maddr+1
+        lda #<drv81vlen
+        sta rem
+        lda #>drv81vlen
         sta rem+1
         jsr upload
         lda #<s_cyl
@@ -224,6 +240,9 @@ pl4:    cmp #$40
         cmp #$c0
         bne pl0                 ; noise: keep listening
 pend:   cli
+        jsr RDTIM
+        sta t1
+        stx t1+1
         lda #20
         sta tmo
 pe0:    lda #30
@@ -248,7 +267,32 @@ pe3:    lda cyl
         lda #2                  ; never finished
 pe1:    jmp jerr
 ; the header: zero the buffer, then the DOS's header fields, write track 40 sector 0
-h81:    lda #13
+h81:    lda t1                  ; elapsed jiffies / 60 = seconds (NTSC; about 20% more on PAL)
+        sec
+        sbc t0
+        sta dl
+        lda t1+1
+        sbc t0+1
+        sta dh
+        ldy #0
+sc1:    lda dl
+        sec
+        sbc #60
+        tax
+        lda dh
+        sbc #0
+        bcc sc2
+        sta dh
+        stx dl
+        iny
+        bne sc1
+sc2:    lda #' '
+        jsr CHROUT
+        tya
+        jsr dec2
+        lda #'S'
+        jsr CHROUT
+        lda #13
         jsr CHROUT
         lda #0
         sta maddr
@@ -827,6 +871,10 @@ jw:     .byte 0
 jts:    .byte 6                 ; the drive's job slot: track/sector address, job code address
 jca:    .byte 0
 wn:     .byte 0
+t0:     .byte 0, 0
+t1:     .byte 0, 0
+dl:     .byte 0
+dh:     .byte 0
 cyl:    .byte 0
 idle:   .byte 0
 acc:    .byte 0
@@ -847,5 +895,12 @@ drv:
         .incbin "../../build/fmt1541.bin"
         .endif
 drvlen = * - drv
-drv81:  .incbin "../../build/fmt1581.bin"
+drv81:
+        .ifdef FAULT81
+        .incbin "../../build/fmt1581f.bin"
+        .else
+        .incbin "../../build/fmt1581.bin"
+        .endif
 drv81len = * - drv81
+drv81v: .incbin "../../build/fmt1581v.bin"
+drv81vlen = * - drv81v

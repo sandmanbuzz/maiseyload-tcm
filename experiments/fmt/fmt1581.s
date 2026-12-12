@@ -5,6 +5,7 @@
 ; reads without any protocol (a pulse on DATA per finished cylinder; CLK alone for done, both for an error). The ROM
 ; addresses are those of the stock 1581 ROM and of the FNX's JiffyDOS 1581 ROM (identical at all of them, checked by a dump).
         .setcpu "6502"
+        .segment "CODE"
 
 PB      = $4001                 ; CIA port B: b1 DATA out, b3 CLK out (1 pulls the line low)
 DATA    = $02
@@ -46,7 +47,11 @@ start:  sei
         sta sec0
         lda #$23
         sta gap3
+        .ifdef FAULT81
+        lda #$11                ; negative control: the data written is not zero, the verify must say 6
+        .else
         lda #0
+        .endif
         sta fill
         lda cmd_rst             ; track 0, as the DOS's own restore does it
         jsr CMD
@@ -79,6 +84,8 @@ sl:     lda side
         jsr RESETPTR
         jsr WRTRK
         jsr STATUS
+        bne fail
+        jsr verify
         bne fail
         inc side
         lda side
@@ -134,3 +141,38 @@ sv9b:   .byte 0
 err:    .byte 0
 lines:  .byte 0
 cnt:    .byte 0
+
+; the verify: buffer 7 ($0A00), uploaded apart (the job's own page is full)
+        .segment "VERIFY"
+verify: lda #1                  ; read sectors 1..10 back one after the other (right after the write, the sectors come
+        sta vsec                ; by in order): the 1770's CRC and record-not-found flags, and every byte zero
+vs:     lda #0
+        sta bad
+        lda vsec
+        sta $6002
+        lda #$80
+        jsr CMD
+rd:     lda $6000
+        lsr                     ; c = BUSY
+        bcc rdn
+        lsr                     ; c = DRQ
+        bcc rd
+        lda $6003
+        beq rd
+        lda #1
+        sta bad
+        bne rd
+rdn:    lda $6000
+        and #$1c                ; record not found, CRC error, lost data
+        ora bad
+        bne vf
+        inc vsec
+        lda vsec
+        cmp #11
+        bcc vs
+        lda #0
+        rts
+vf:     lda #6                  ; the DOS's verify error
+        rts
+vsec:   .byte 0
+bad:    .byte 0
