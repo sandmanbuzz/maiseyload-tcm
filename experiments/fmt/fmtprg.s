@@ -175,12 +175,17 @@ tk:     stx trk
         jsr PLOT
         lda trk
         jsr dec2
-        lda trk
+        lda #1                  ; one retry per track: the verify is what keeps a marginal write from passing
+        sta retry
+tk0:    lda trk
         ldx #$e0
         jsr job
         cmp #1
         beq tk1
-        jmp jerr
+        dec retry
+        bmi tke
+        jmp tk0
+tke:    jmp jerr
 tk1:    jsr STOP
         bne tk2
         jmp stopd
@@ -280,13 +285,32 @@ jerr:   pha
         ldy #>s_wp
         jsr puts
         jmp quit
-je1:    jsr dec2
+je1:    pha
+        jsr dec2
         lda #<s_ontrk
         ldy #>s_ontrk
         jsr puts
         lda trk
         jsr dec2
-        jmp quit
+        pla
+        cmp #6
+        bne je2
+        lda #$e7                ; verify failed: where (sectors left, header pointer, byte, y, header or data)
+        sta maddr
+        lda #6
+        sta maddr+1
+        jsr mr
+        lda #' '
+        jsr CHROUT
+        ldx #0
+je3:    lda rbuf,x
+        jsr hex
+        inx
+        cpx #5
+        bcc je3
+        lda rbuf+5
+        jsr hex
+je2:    jmp quit
 stopd:  lda #13
         jsr CHROUT
         lda #<s_stop
@@ -508,6 +532,23 @@ as2:    sty blen
         lda #13
         jmp CHROUT
 
+hex:    pha                     ; a as two hex digits and a space
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr hx1
+        pla
+        and #15
+        jsr hx1
+        lda #' '
+        jmp CHROUT
+hx1:    cmp #10
+        bcc hx2
+        adc #6
+hx2:    adc #'0'
+        jmp CHROUT
+
 dec2:   ldx #'0'-1              ; a (0..99) as two digits
         sec
 d21:    inx
@@ -557,6 +598,7 @@ rem:    .word 0
 jt:     .byte 0, 0
 jc:     .byte 0
 jw:     .byte 0
+retry:  .byte 0
 rbuf:   .res 8
 name:   .res 16
 buf:    .res 48

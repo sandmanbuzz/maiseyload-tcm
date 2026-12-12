@@ -220,7 +220,7 @@ v1:     bvc v1
         clv
         lda DATA
         cmp HDR,y
-        bne bad
+        bne badh
         iny
         dex
         bne v1
@@ -261,7 +261,13 @@ r3:     bvc r3
         sta $07
         lda #1
         jmp EXIT
-bad:    lda #6
+badh:   lda #1                  ; why it failed, for the host's M-R of CNT..: header (1) or data (0), the byte count x, y
+        .byte $2c
+bad:    lda #0
+        sta T0+2
+        stx T0
+        sty T0+1
+        lda #6
         jmp EXIT
 nosync: lda #3
         jmp EXIT
