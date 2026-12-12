@@ -1,6 +1,6 @@
 # fast2 format utility (design, 2026-12-11)
 
-Status: design only; nothing built or run. Lane "fast format utility" of the KERNAL-PRG push (owner, 2026-12-11): a compact separate PRG bundled with the fast2 PRG, formatting 1541 and 1581 disks, "typical fast format" as the only speed bar, UX minimal but clear. Correctness on real hardware outranks bytes.
+Status: the 1541 path is built, runs in VICE and on the physical JiffyDOS 1541 (lab results and hardware results below); the 1581 path is not started. Lane "fast format utility" of the KERNAL-PRG push (owner, 2026-12-11): a compact separate PRG bundled with the fast2 PRG, formatting 1541 and 1581 disks, "typical fast format" as the only speed bar, UX minimal but clear. Correctness on real hardware outranks bytes.
 
 ## What it is
 
@@ -74,3 +74,12 @@ What was built and what the emulator showed (stock 1541 ROM under VICE true-driv
 - **Evidence:** E2 (8 tracks, all four zones), E4 (the PRG end to end on a stock KERNAL: all 35 tracks decode clean, c1541 lists `0 "hello" xy 2a`, 664 blocks free; 6 consecutive green runs), E8 (write-protected disk: refuses on track 1, image byte-identical). E5 at real speed: **49.1 s** wall from Y to DONE (tracks 44.2 s, BAM and directory 4.9 s) against **89.2 s** for the DOS's own `N0:name,id` (E6), so 1.8x faster, not the 24 s hoped for. The drive-only job takes 0.6-0.9 s per track (E7); the other ~0.5 s per track is the host's three serial commands and the DOS answering them.
 - **Not done:** forced verify failure, no drive, RUN/STOP, JiffyDOS ROMs, hardware, 1581. The scanner `g64.py` had to learn two things on the way (a sync straddling the stored seam, and the DOS write-off cutting the last off-byte of blocks it writes), neither a format fault.
 - **Hazard to watch on hardware:** the job runs inside the DOS IRQ for about 0.7 s. The host's poll (`M-R`) goes out while it runs and relies on the drive's ATN hold-off; a halt inside an IEC byte is the known failure shape (see the IO attack log), so the first hardware runs must be many-times repeats, under the `ultimate` lock.
+
+## Hardware results (1541 path, physical JiffyDOS 1541 at device 8, 2026-12-12; `tools/hw/fmthw.py`)
+
+Setup: C64 Ultimate, JiffyDOS KERNAL, NTSC-50, 1 MHz, the Ultimate's own drives off, only the physical 1541 on the bus, under the `ultimate` lock, configuration restored by the harness each time. The PRG goes in by DMA, the prompts through the key buffer, then no contact for 75 s (the drive jobs run inside the drive IRQ; a DMA halt mid-byte is the known failure shape).
+
+- **26 formats, 25 good** (about 910 track jobs). Each good run: DONE on screen, `V0` answers `00 OK`, the directory header shows the new name and ID, 664 blocks free. A `U1` read of all 683 sectors after a series: 0 bad.
+- **The 1 failure:** error 6 (verify mismatch) on track 35, in the first series after a single good run, before the failure diagnostics existed (the error line now carries sectors left, header pointer, byte, y and header-or-data). It did not recur in 25 later runs. Unexplained; the margin on zone 0 is about 96 bytes of a revolution, which is thin for a drive off-speed. The PRG now retries a track once on any failure (the verify is what makes a retry safe); the retry has not been seen to fire on hardware.
+- **Wall time** from Y to DONE on hardware was not isolated (the harness waits a fixed 75 s); VICE real-speed figure is 49.1 s against 89.2 s for the DOS.
+- **Not run:** the 1581, the no-disk case, RUN/STOP.
