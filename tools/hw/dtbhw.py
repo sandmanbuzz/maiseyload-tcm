@@ -124,6 +124,11 @@ def fake_server(no_hook):
     return fake
 
 
+def tip():
+    import subprocess
+    return subprocess.run(["git", "-C", loadkit.ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
 def fast_format(u, a, log, sleep):
     """The fast formatter (tools/hw/fmthw.py's run, ~63 s against ~150 s of DOS N0:), on the physical drive: 10 is the
     clone, renumbered to 8 only afterwards. It resets the machine, so it runs first; the hook goes in after."""
@@ -250,6 +255,7 @@ def main(argv=None):
     ap.add_argument("--format-wait", type=int, default=150)
     ap.add_argument("--fast-format", action="store_true",
                     help="format with the fast formatter (fmthw, about 63 s) instead of the DOS N0: (about 150 s); unverified on hardware")
+    ap.add_argument("--media", default="", help="the disk's brand and label, copied into the result (evidence runs)")
     ap.add_argument("--fast-format-wait", type=int, default=75)
     ap.add_argument("--save-wait", type=int, default=240)
     ap.add_argument("--load-wait", type=int, default=180)   # the stock ROM's LOAD takes two minutes
@@ -321,7 +327,7 @@ def main(argv=None):
         finally:
             if fake:
                 fake.stop()
-    print(json.dumps({"exit": code, "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
+    print(json.dumps({"exit": code, "media": a.media, "tip": tip(), "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
                       "log": os.path.relpath(path, loadkit.ROOT)}))
     return code
 
