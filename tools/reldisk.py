@@ -8,8 +8,10 @@ ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, ty
 
 CLI:
     python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --build "BUILD 1E3F" \\
-        [--file ZOOMIES/TCM] [--prg PATH] [--readme PATH --readme-text PATH] [--art PATH]
---prg defaults to the hook as ldtool builds it from this tree. --art is a text file, one line per entry
+        [--file ZOOMIES/TCM] [--prg PATH] [--on-file ZOOMIES-ON/TCM [--on-prg PATH]]
+        [--readme PATH --readme-text PATH] [--art PATH]
+--prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), second
+on the disk. --art is a text file, one line per entry
 (blank lines skipped). Prints {"out", "entries": [[type, blocks, name], ...]}."""
 import argparse
 import json
@@ -45,11 +47,13 @@ def pet(text):
     return bytes(out)
 
 
-def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None):
+def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
-    disk's; file, the first file's (default: name)."""
+    disk's; file, the first file's (default: name); on, (name, PRG) of the screen-on build, second."""
     d = d64lay.Disk(name=pet(name), ident=ID)
     d.add(pet(file or name), prg)
+    if on:
+        d.add(pet(on[0]), on[1])
     d.entry(del_entry(pet(build_line)))
     d.ents.append(build_line)
     if readme:
@@ -87,11 +91,11 @@ def entries(img):
     return out
 
 
-def hook_prg():
+def hook_prg(scron=False):
     import contextlib
     import ldtool
     with contextlib.redirect_stdout(sys.stderr):                  # ldtool reports srv5's layout
-        r = ldtool.build(ldtool.test_file(1), b"X", False, hook=True, ldname=b"H")
+        r = ldtool.build(ldtool.test_file(1), b"X", False, hook=True, ldname=b"H", scron=scron)
     return r["prg"]
 
 
@@ -102,6 +106,8 @@ def main(argv=None):
     ap.add_argument("--file", help="the first file's name (default: --name), e.g. ZOOMIES/TCM")
     ap.add_argument("--build", required=True, help="the build line, e.g. BUILD 1E3F")
     ap.add_argument("--prg", help="the product PRG (default: the hook, built from this tree)")
+    ap.add_argument("--on-file", help="the screen-on build's name, e.g. ZOOMIES-ON/TCM (none: not on the disk)")
+    ap.add_argument("--on-prg", help="the screen-on build's PRG (default: built from this tree)")
     ap.add_argument("--readme", help="the README typer PRG")
     ap.add_argument("--readme-text", help="the README text, written as a SEQ file")
     ap.add_argument("--art", help="directory art: one entry per line")
@@ -115,8 +121,11 @@ def main(argv=None):
         with open(a.art, encoding="ascii") as f:
             art = [ln.rstrip("\n") for ln in f if ln.strip()]
     try:
+        if a.on_prg and not a.on_file:
+            raise ValueError("--on-prg needs --on-file")
+        on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True)) if a.on_file else None
         img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
-                          rd(a.readme) if a.readme else None, rd(a.readme_text) if a.readme_text else None, art, a.file)
+                          rd(a.readme) if a.readme else None, rd(a.readme_text) if a.readme_text else None, art, a.file, on)
     except (ValueError, AssertionError) as e:
         print(json.dumps({"error": str(e)}))
         return 1

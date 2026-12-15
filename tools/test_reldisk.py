@@ -23,6 +23,13 @@ class RelDisk(unittest.TestCase):
         chain, data = d64lay.chain_of(bytearray(img), b"ZOOMIES/TCM")
         self.assertEqual(data, self.PRG)
 
+    def test_screen_on_second(self):
+        on = b"\x01\x08" + bytes(range(256)) * 2
+        img, ents = reldisk.build("Z", "B", self.PRG, file="Z/TCM", on=("Z-ON/TCM", on))
+        self.assertEqual(d64lay.validate(bytearray(img)), [])
+        self.assertEqual([(t, n) for t, _, n in ents], [(0x82, b"Z/TCM"), (0x82, b"Z-ON/TCM"), (0xC0, b"B")])
+        self.assertEqual(d64lay.chain_of(bytearray(img), b"Z-ON/TCM")[1], on)
+
     def test_second_directory_block(self):
         img, ents = reldisk.build("X", "B", self.PRG, art=["L%d" % i for i in range(12)])
         self.assertEqual(d64lay.validate(bytearray(img)), [])
