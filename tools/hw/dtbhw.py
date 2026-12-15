@@ -124,8 +124,23 @@ def fake_server(no_hook):
     return fake
 
 
+def fast_format(u, a, log, sleep):
+    """The fast formatter (tools/hw/fmthw.py's run, ~63 s against ~150 s of DOS N0:), on the physical drive: 10 is the
+    clone, renumbered to 8 only afterwards. It resets the machine, so it runs first; the hook goes in after."""
+    import fmthw
+    if not os.path.exists(fmthw.PRG):
+        raise loadkit.Refused("build %s first (make -f experiments/fmt/Makefile.fmt ../../build/fmtprg.prg)" % fmthw.PRG)
+    ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait)
+    r = fmthw.one(u, 1, ns, log, sleep)
+    log("fast format: %s" % json.dumps(r))
+    if not a.dry_run and not (r["done"] and r.get("valid") and r.get("free")):
+        raise loadkit.Refused("the fast format failed")
+
+
 def session(u, a, log, sleep):
     prg = dtb_prg()
+    if a.fast_format:
+        fast_format(u, a, log, sleep)
     load_at = prg[0] | prg[1] << 8
     if a.no_hook:
         u.reset()
@@ -153,9 +168,10 @@ def session(u, a, log, sleep):
         log("device 8 ($A6E9, 8 = a 1581): %s" % screen(u).strip().split("\n")[-8:])
         if "dev8:8" not in screen(u).lower().replace(" ", ""):
             raise loadkit.Refused("device 8 is not the 1581 after the renumber")
-    line(u, 'open15,8,15,"n0:dtb run,dr":close15', sleep)
-    log("formatting the disk in drive 8, no contact for %d s" % a.format_wait)
-    sleep(a.format_wait)
+    if not a.fast_format:
+        line(u, 'open15,8,15,"n0:dtb run,dr":close15', sleep)
+        log("formatting the disk in drive 8, no contact for %d s" % a.format_wait)
+        sleep(a.format_wait)
     line(u, 'new', sleep)
     line(u, '10 open15,8,15:input#15,e,m$,t,s:print"fmt"e;t;s:close15', sleep)
     line(u, "run", sleep)
@@ -223,6 +239,9 @@ def main(argv=None):
     ap.add_argument("--no-hook", action="store_true", help="the machine's own LOAD")
     ap.add_argument("--kernal", choices=("jiffy", "stock"), default="jiffy")
     ap.add_argument("--format-wait", type=int, default=150)
+    ap.add_argument("--fast-format", action="store_true",
+                    help="format with the fast formatter (fmthw, about 63 s) instead of the DOS N0: (about 150 s); unverified on hardware")
+    ap.add_argument("--fast-format-wait", type=int, default=75)
     ap.add_argument("--save-wait", type=int, default=240)
     ap.add_argument("--load-wait", type=int, default=180)   # the stock ROM's LOAD takes two minutes
     ap.add_argument("--out", default=os.path.join(loadkit.ROOT, "build", "dtbhw"))
