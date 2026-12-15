@@ -214,6 +214,10 @@ def session(u, a, log, sleep):
             lo, hi = [float(x) for x in os.environ.get("DTB_EDGES_MS", "0,0").split(",")]
             json.dump(ed[:3000] if not hi else [e for e in ed if lo <= (e[0] - ed[0][0]) / loadtime.MS <= hi], open(os.path.join(os.environ.get("DTB_EDGES_DIR", "."), "edges.json"), "w"))
             r["bursts"] = loadtime.bursts(ed, 4.0) if ed else []
+            if ed:
+                cyc = ed[-1][0] - ed[0][0]    # first to last IEC edge of the LOAD: cycles of the 6510
+                khz = 985.248 if a.std == "pal" else 1022.727
+                r["e2e"] = {"cycles": cyc, "ms": round(cyc / khz, 1), "bps": round(r["load"]["bytes"] * khz * 1000 / cyc) if r["load"] and cyc else 0}
             log("bursts [start ms, len ms, edges, ATN edges, first pc, last pc]: %s" % json.dumps(r["bursts"]))
     finally:
         if w:
