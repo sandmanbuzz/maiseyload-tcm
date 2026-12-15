@@ -178,7 +178,7 @@ def session(u, a, log, sleep):
         log("formatting the disk in drive 8, no contact for %d s" % a.format_wait)
         sleep(a.format_wait)
     line(u, 'new', sleep)
-    line(u, '10 open15,8,15:input#15,e,m$,t,s:print"fmt"e;t;s:close15', sleep)
+    line(u, '10 open15,8,15%s:input#15,e,m$,t,s:print"fmt"e;t;s:close15' % (',"i0"' if a.fast_format else ""), sleep)   # I0 clears the 73 power-on message
     line(u, "run", sleep)
     sleep(4)
     text = screen(u).lower()
