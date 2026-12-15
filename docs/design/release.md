@@ -20,6 +20,11 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
   **stock KERNAL and the stock 1541 DOS ROM** (the bench's usual JiffyDOS ROMs swapped out, as the README
   says "stock C64, stock 1541" and the public table is stock); its figures replace 8,174 and 3,079 (measured
   on `ef4b1fd`) everywhere. If the run cannot be stock, the README's line changes instead.
+- **The figures** (owner, 2026-12-15). The headline is DTB's: it has not dropped below 8,000 B/s in our
+  samples (DTB times in tenths of a second, about 1.8% a tick at 5.6 s), so "8K" stands. The multiple over
+  the KERNAL's LOAD ("a 20x is a 20x") is the headline's headline. A higher-precision end-to-end hardware
+  measurement goes in the repo as evidence (the loader thread's); if user-facing end-to-end runs do not hold,
+  the README rests on the DTB figures alone. Marginal 40-year-old media may come in under; that is not ours.
 - **"Stock", not "vintage"** (owner, 2026-12-15). The README keeps "STOCK C64, STOCK 1541" with figures
   from a C64 Ultimate: it is a stock C64 configuration Commodore sells now, and the 1541 is stock for its
   period. Nothing on the disk claims a vintage C64; add no claim beyond "stock".
