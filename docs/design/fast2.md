@@ -1546,11 +1546,14 @@ data phase of a track side is about 10.2 ms a block (20 blocks per 204 ms, 240 A
 side change between sides; the 177 blocks of DTB's file take about 5.2 s of wire, so about 6,900 B/s end to end
 if the hook finishes cleanly.
 Two faults stand between that and a pass of the gate (5,838 B/s, 5 runs, no fallback):
-1. The hook declined at the start (rst 11): the bus probe gave up after 8 retries on a drive that answers ST 3 while
-   it decides. The retry count is 80 now (3 of 3 runs engaged).
-2. The LOAD ends with rst 8 and the ROM reloads the whole file (13.7 s, slower than the ROM's 7.7 s). The stream
-   completes; the failing check is after it (fhk not 0 or 2, or the last block never seen), not a bad block.
-   Not read out yet: the fallback exits go to the ROM's LOAD without a debug copy.
-Reading the trace: a hook burst has the PC in $E0xx-$E6xx; the ROM path shows PC fb09 with no ATN edges. REST
-readmem sees the CPU's view, so hook variables under the KERNAL ROM read wrong: debug into low RAM ($03D0), not
-the labels. If fault 2 is not found by 2026-12-20, the 1581 path is guarded off (rst 12, the ROM LOAD).
+1. The hook declined at the start (rst 11/12): the 1581 clone answers ST 3 on every empty address (stock ROM: all of
+   11-30; JiffyDOS ROM: a random subset), so the old "unclear counts as present" probe never settled. Since 17b948c
+   an address that never acknowledges in 6 tries is absent (bus.inc).
+2. Every block of the burst fails the XOR/ck check (rst 8, the ROM reloads the file). The block data is a repeating
+   pair pattern and CLK looks low through the data phase. VICE with the JiffyDOS 1581 ROM passes (rst 0), so the
+   suspect is the clone's IEC handling, not proven.
+Result (2026-12-15, the cut): with the probe fixed, the clone on the JiffyDOS ROM loads at 3,281 B/s, 0 bad bytes,
+SAVE 1,850 B/s; on the stock ROM SAVE is 600 B/s and the burst LOAD wedges (no result in 180 s). Both miss the
+5,838 B/s bar, so the product hook keeps declining a 1581 (rst 12, the ROM LOAD: stock speed, correct). The burst
+stays in the H81 build, gated by VICE with both ROMs (test_load81). A real 1581 gets re-tested when one turns up.
+Reading the trace: a hook burst has the PC in $E0xx-$E6xx; the ROM path shows PC $EDxx-$EExx with no ATN edges.
