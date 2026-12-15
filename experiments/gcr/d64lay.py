@@ -184,9 +184,20 @@ def validate(img):
             if not ent[2] & 0x80:
                 continue
             who, n, ft, fs = ent[5:21].rstrip(b"\xa0").decode("latin-1"), 0, ent[3], ent[4]
-            while ft and take(ft, fs, who):
+            if ent[2] & 7 == 0:         # a DEL as reldisk writes it (directory art, its chain a directory block
+                                        # already walked): V follows it too, and shared blocks are no error to V.
+                                        # A DEL the DOS made (with blocks of its own) is reported here, wrongly
+                if (ft, fs) not in used:
+                    bad.append("%s: a DEL's chain at %d/%d, not in the directory (V: 66 if off the disk)" % (
+                        who, ft, fs))
+                continue
+            while True:                 # V follows every closed entry's chain from its first block, track 0 too
+                if not take(ft, fs, who):
+                    break
                 n += 1
                 ft, fs = img[offset(ft, fs)], img[offset(ft, fs) + 1]
+                if not ft:
+                    break
             if n != ent[30] + 256 * ent[31]:
                 bad.append("%s: %d blocks, the entry says %d" % (who, n, ent[30] + 256 * ent[31]))
         t, s = blk[0], blk[1]

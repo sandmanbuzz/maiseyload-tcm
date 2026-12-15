@@ -373,6 +373,8 @@ def main():
     else:
         prg = test_file(a.blocks)
     hook = a.hook or a.test
+    if a.screen_on and not hook:
+        ap.error("--screen-on is a hook build: give --hook")
     r = build(prg, a.name.encode(), a.bench, k=a.k, hook=hook, test=a.test, ldname=b"H" if hook else b"LD",
               res=False if a.no_res or a.h81 or a.screen_on else None, h81=a.h81, scron=a.screen_on)
     with open(a.out, "wb") as f:

@@ -3386,11 +3386,11 @@ class HookRes(Hook):
     def load(self, v, L, prg, what, edv=0):
         self.poke(v, L["rst"], b"\xee")
         rec = self.step(v, L, edv=edv)
-        rec["hrs"] = self.peek(v, L["hrs"])[0]
+        rec["hrs"] = self.peek(v, L["hrs"])[0] if "hrs" in L else None   # RES only (HookSaveOn: non-RES)
         self.assertEqual(rec["rst"], 0, what + ": the fast path (reason %d; %s)" % (rec["rst"], rec))
         self.check_dtb(v, prg, rec, what, err=((b"00",) if edv else (b"\x00\x00",)))
         tq = (rec["t"][4] - rec["t"][3]) / self.hz()
-        print("hookres %s: resident %d, %.3f s, tk %.3f s, the end (probe or QUIT) %.3f s" % (
+        print("hookres %s: resident %s, %.3f s, tk %.3f s, the end (probe or QUIT) %.3f s" % (
             what, rec["hrs"], rec["cycles"] / self.hz(), rec["t"][0] / self.hz(), tq), file=sys.stderr)
         rec["tq"] = tq
         return rec

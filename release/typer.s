@@ -57,6 +57,8 @@ next:   jsr CHRIN
         bne t2
         dec row
         bne t2
+        bit st
+        bvs out                 ; the last line fills the page: no prompt, no clear, READY under it
         jsr page
         bcs out
 t2:     jsr STOP
@@ -83,6 +85,8 @@ p0:     lda more,x
         inx
         cpx #more_n
         bne p0
+        lda #0
+        sta $c6                 ; the keyboard buffer emptied: a key pressed while it typed does not turn this page
 p1:     jsr STOP
         beq p2
         jsr GETIN

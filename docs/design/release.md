@@ -41,8 +41,12 @@ bytes; `reldisk.pet` refuses lower case and the ASCII characters PETSCII draws a
 
 ```sh
 python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --file ZOOMIES/TCM \
-    --on-file ZOOMIES-ON/TCM --build "BUILD <hash>" --typer --story --load <B/s> --save <B/s> --art art.txt
+    --prg <tagged hook PRG> --on-file ZOOMIES-ON/TCM --on-prg <tagged -ON PRG> \
+    --build "BUILD <hash>" --typer --story --load <B/s> --save <B/s> --art art.txt
 ```
+
+Give `--prg` and `--on-prg` for the shipped disk: without them reldisk builds both from the working tree,
+which need not be the tag the claim was measured on.
 
 `--load` and `--save` have no default, so a disk cannot be built with stale figures.
 
@@ -50,7 +54,10 @@ python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --file ZOOMIES/T
 
 Design A of `fast2.md`, "A screen-on build": the non-RES hook (the ATN-paced send, which bad lines only
 slow) with the screen and sprites left as they are during a LOAD (`SCRON`). In VICE the file phase is
-7.38 s (about 6,090 B/s) against 6.55 s blanked (`HookOn`).
+7.38 s (about 6,090 B/s) against 6.55 s blanked (`HookOn`). Those figures are from a TEST+BENCH build
+(BENCH drops the SAVE code, so the layout differs). The product -ON PRG itself is checked for the fast path
+in `tests/test_release_vice.py` (`rst` 0 and every block taken on a reload), not timed. Not run: the -ON
+build under NTSC (only `HookNtsc`, the blanked build, is), and the -ON build on hardware.
 
 A SAVE still blanks. With the screen on, the SAVE fell back to the ROM's at the first byte, since `sv.s`'s
 send lost its raster guard in `5b17dd3` (`HookSaveOn`). Blanking during SAVE is inside the owner's
@@ -77,6 +84,9 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   land before the tag or it means a new tag.
 - The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
+- The owner's call: the README says "STOCK C64, STOCK 1541" while our figures come from a C64 Ultimate
+  (stock ROMs, a physical 1541). Either the claim run is on a breadbin, or the README says Ultimate as the
+  submission note does.
 
 ## The submission note (draft; the owner sends it)
 

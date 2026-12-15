@@ -23,6 +23,16 @@ class RelDisk(unittest.TestCase):
         chain, data = d64lay.chain_of(bytearray(img), b"ZOOMIES/TCM")
         self.assertEqual(data, self.PRG)
 
+    def test_del_chain(self):
+        """A DEL entry's chain is the directory's (18/1), not 0/0: the DOS's V follows it and stops at track 0
+        with 66 (seen in VICE, tests/test_release_vice.py test_validate); validate() says so too."""
+        img, _ = reldisk.build("Z", "B", self.PRG, art=["A"])
+        img, o = bytearray(img), d64lay.offset(18, 1)
+        dels = [o + 32 * e for e in range(8) if img[o + 32 * e + 2] == reldisk.DEL_LOCKED]
+        self.assertEqual([tuple(img[e + 3:e + 5]) for e in dels], [(18, 1)] * 2)
+        img[dels[0] + 3:dels[0] + 5] = b"\x00\x00"
+        self.assertEqual(len(d64lay.validate(img)), 1)
+
     def test_screen_on_second(self):
         on = b"\x01\x08" + bytes(range(256)) * 2
         img, ents = reldisk.build("Z", "B", self.PRG, file="Z/TCM", on=("Z-ON/TCM", on))

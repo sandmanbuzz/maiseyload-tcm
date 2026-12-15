@@ -121,8 +121,12 @@ def story(subs, path=STORY):
 
 
 def del_entry(name):
+    """A closed, locked DEL entry with 0 blocks. Its chain starts at the directory's first block (18/1): the
+    DOS's V follows every closed entry's chain, and from track 0 it stops with 66 ILLEGAL TRACK OR SECTOR.
+    V marks a block used however many chains reach it, so sharing the directory's is harmless."""
     e = bytearray(32)
     e[2] = DEL_LOCKED
+    e[3], e[4] = d64lay.DIRT, 1
     e[5:21] = name.ljust(16, b"\xa0")
     return e
 
@@ -141,12 +145,16 @@ def entries(img):
     return out
 
 
-def hook_prg(scron=False):
+def hook_build(scron=False):
+    """ldtool's build of the product hook: prg, labels (the tests read rst and nacc by label)."""
     import contextlib
     import ldtool
     with contextlib.redirect_stdout(sys.stderr):                  # ldtool reports srv5's layout
-        r = ldtool.build(ldtool.test_file(1), b"X", False, hook=True, ldname=b"H", scron=scron)
-    return r["prg"]
+        return ldtool.build(ldtool.test_file(1), b"X", False, hook=True, ldname=b"H", scron=scron)
+
+
+def hook_prg(scron=False):
+    return hook_build(scron)["prg"]
 
 
 TYPER = os.path.join(ROOT, "release", "typer.s")
