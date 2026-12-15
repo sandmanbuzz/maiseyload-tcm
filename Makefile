@@ -1,7 +1,7 @@
 # The loader repo's make targets: what tools/ci/run.sh calls inside the container.
 #   make test-host                       host-only tests (no emulator)
 #   tools/ci/run.sh test-only T="experiments.gcr.test_gcr_write.Hook"   VICE classes
-HOST_TESTS = tools.test_gcr tools.test_gcr_drive tools.test_dtb tools.test_loadkit
+HOST_TESTS = tools.test_gcr tools.test_gcr_drive tools.test_dtb tools.test_loadkit tools.test_reldisk
 
 all:
 	@mkdir -p build

@@ -90,9 +90,10 @@ class Disk:
                 t, s = (t + 1, s) if t < 35 else (DIRT - 1, 0)
         raise OSError("disk full")
 
-    def add(self, name, data, k=10, at=None, dec=1):
+    def add(self, name, data, k=10, at=None, dec=1, ftype=0x82):
         """Write a file (data: the PRG's bytes, load address included); at: the first T/S instead of the
-        DOS's choice (the rest still the DOS's). Returns the chain [(t, s)]."""
+        DOS's choice (the rest still the DOS's); ftype: the entry's type byte ($82 PRG, $81 SEQ). Returns the
+        chain [(t, s)]."""
         n = max(1, (len(data) + 253) // 254)
         chain, t, s = [], None, None
         for i in range(n):
@@ -113,7 +114,7 @@ class Disk:
                 self.img[o:o + 2] = bytes([0, len(part) + 1])
             self.img[o + 2:o + 2 + len(part)] = part
         e = bytearray(32)
-        e[2] = 0x82
+        e[2] = ftype
         e[3:5] = bytes(chain[0])
         e[5:21] = name.ljust(16, b"\xa0")
         e[30:32] = bytes([n & 255, n >> 8])
