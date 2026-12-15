@@ -1,0 +1,12 @@
+../../build/fmt1541.bin: fmt1541.s fmt1541.cfg
+	ca65 -l ../../build/fmt1541.lst fmt1541.s -o ../../build/fmt1541.o
+	ld65 -C fmt1541.cfg ../../build/fmt1541.o -o ../../build/fmt1541.bin -m ../../build/fmt1541.map
+
+../../build/fmtprg.prg: fmtprg.s fmtprg.cfg ../../build/fmt1541.bin ../../build/fmt1581.bin ../../build/fmt1581v.bin
+	ca65 -l ../../build/fmtprg.lst fmtprg.s -o ../../build/fmtprg.o
+	ld65 -C fmtprg.cfg ../../build/fmtprg.o -o ../../build/fmtprg.prg -m ../../build/fmtprg.map
+
+../../build/fmt1581v.bin: ../../build/fmt1581.bin
+../../build/fmt1581.bin: fmt1581.s fmt1581.cfg
+	ca65 -l ../../build/fmt1581.lst fmt1581.s -o ../../build/fmt1581.o
+	ld65 -C fmt1581.cfg ../../build/fmt1581.o -o ../../build/fmt1581.bin -m ../../build/fmt1581.map

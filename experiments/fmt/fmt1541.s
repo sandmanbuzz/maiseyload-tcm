@@ -1,0 +1,328 @@
+; fmt1541: format one 1541 track, run by the drive's own DOS as job $E0 on buffer 0 (docs/design/fast-format.md).
+; The host M-Ws this at $0300, the new disk ID to ID1/ID2, then per track: job track at $06, job code $E0 at $00.
+; The DOS has stepped the head and set $22 (E1); we are inside its IRQ (I set), so nothing preempts us.
+; Out: JMP $F969 with A = 1 ok, 3 no sync, 6 verify failed, 8 write protected.
+; Track layout (the DOS's): sync 5, header 10 (GCR), gap 9 of $55, sync 5, data block 325 (the empty sector image
+; $07 $4B 255x$01 $4A 0 0), tail gap. One write session: E bytes of $55 (more than a revolution at 285 rpm: every old
+; sync is gone), then the n sectors; the rest of the ring stays $55. Then one read pass compares every header
+; and every data block raw against what was built (ws = wait for sync with a timeout).
+; Drive RAM: $0300 code, $0600 headers (10 per sector), $06E0 variables. No ROM routine is called but $F969.
+
+VIA2 = $1c00
+DATA = $1c01
+DDRA = $1c03
+PCR  = $1c0c
+EXIT = $f969
+HDR  = $0600
+ID1  = $06e0
+ID2  = $06e1
+TR   = $06e2
+NS   = $06e3
+TAIL = $06e4
+EC   = $06e5            ; 16 bit: erase bytes
+CNT  = $06e7
+HP   = $06e8
+SCT  = $06e9
+T0   = $06ea            ; four raw bytes to encode
+GB  = $06ee            ; five GCR bytes; the constant half of the header (ID2 ID1 $0F $0F) follows at GB+5
+CC   = $06f8
+
+
+        .org $0300
+start:  lda VIA2
+        and #$10
+        bne ok
+        lda #8                  ; write protected
+        jmp EXIT
+ok:     lda $06
+        sta TR
+        ldx #3                  ; zone: 3 = tracks 1-17 (26 cycles a byte)
+        cmp #18
+        bcc zd
+        dex
+        cmp #25
+        bcc zd
+        dex
+        cmp #31
+        bcc zd
+        dex
+zd:     lda nt,x
+        sta NS
+        lda tl,x
+        sta TAIL
+        lda elo,x
+        sta EC
+        lda ehi,x
+        sta EC+1
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta CC
+        lda VIA2
+        and #$9f
+        ora CC
+        sta VIA2                ; density
+; headers: sector s: $08, s^track^id2^id1, s, track | id2, id1, $0F, $0F
+        lda ID2
+        sta T0
+        lda ID1
+        sta T0+1
+        lda #$0f
+        sta T0+2
+        sta T0+3
+        jsr enc
+        ldx #4
+c0:     lda GB,x
+        sta GB+5,x             ; GB+5..9: the constant half
+        dex
+        bpl c0
+        ldx #0
+        stx SCT
+        stx HP
+hl:     lda #8
+        sta T0
+        lda SCT
+        eor TR
+        eor ID1
+        eor ID2
+        sta T0+1
+        lda SCT
+        sta T0+2
+        lda TR
+        sta T0+3
+        jsr enc                 ; GB..GB+4 = first half; GB+5.. is the constant half
+        ldx HP
+        ldy #0
+c1:     lda GB,y
+        sta HDR,x
+        inx
+        iny
+        cpy #10
+        bne c1
+        stx HP
+        inc SCT
+        lda SCT
+        cmp NS
+        bcc hl
+; the write session
+        lda PCR
+        and #$1f
+        ora #$c0
+        sta PCR
+        lda #$ff
+        sta DDRA
+        lda #$55
+        sta DATA
+        ldx EC
+        ldy EC+1
+el:     bvc el
+        clv
+        dex
+        bne el
+        dey
+        bpl el
+        lda NS
+        sta CNT
+        ldx #0
+        stx HP
+sl:     lda #$ff
+        sta DATA
+        ldx #5
+s1:     bvc s1
+        clv
+        dex
+        bne s1
+        ldx #10
+        ldy HP
+s2:     bvc s2
+        clv
+        lda HDR,y
+        sta DATA
+        iny
+        dex
+        bne s2
+        sty HP
+        ldx #9
+s3:     bvc s3
+        clv
+        lda #$55
+        sta DATA
+        dex
+        bne s3
+        lda #$ff
+        ldx #5
+s4:     bvc s4
+        clv
+        sta DATA
+        dex
+        bne s4
+        ldx #0
+w0:     bvc w0
+        clv
+        lda gt,x
+        sta DATA
+        inx
+        cpx #5
+        bne w0
+        ldy #63
+w1:     ldx #5
+w2:     bvc w2
+        clv
+        lda gt,x
+        sta DATA
+        inx
+        cpx #10
+        bne w2
+        dey
+        bne w1
+w3:     bvc w3
+        clv
+        lda gt,x
+        .ifdef FAULT
+        eor #1                  ; lab negative control: write one byte wrong so the verify must fail
+        .endif
+        sta DATA
+        inx
+        cpx #15
+        bne w3
+        lda #$55
+        ldx TAIL
+s6:     bvc s6
+        clv
+        sta DATA
+        dex
+        bne s6
+        dec CNT
+        beq sd
+        jmp sl
+sd:
+        bvc *
+        clv
+        bvc *
+        clv
+        lda PCR
+        ora #$e0
+        sta PCR
+        lda #0
+        sta DDRA
+; verify
+        lda NS
+        sta CNT
+        ldx #0
+        stx HP
+vl:     jsr ws
+        ldx #10
+        ldy HP
+v1:     bvc v1
+        clv
+        lda DATA
+        cmp HDR,y
+        bne badh
+        iny
+        dex
+        bne v1
+        sty HP
+        jsr ws
+        ldx #0
+r0:     bvc r0
+        clv
+        lda DATA
+        cmp gt,x
+        bne bad
+        inx
+        cpx #5
+        bne r0
+        ldy #63
+r1:     ldx #5
+r2:     bvc r2
+        clv
+        lda DATA
+        cmp gt,x
+        bne bad
+        inx
+        cpx #10
+        bne r2
+        dey
+        bne r1
+r3:     bvc r3
+        clv
+        lda DATA
+        cmp gt,x
+        bne bad
+        inx
+        cpx #15
+        bne r3
+        dec CNT
+        bne vl
+        lda TR                  ; echo the track into $07: the host trusts a done only with its own track here
+        sta $07
+        lda #1
+        jmp EXIT
+badh:   lda #1                  ; why it failed, for the host's M-R of CNT..: header (1) or data (0), the byte count x, y
+        .byte $2c
+bad:    lda #0
+        sta T0+2
+        stx T0
+        sty T0+1
+        lda #6
+        jmp EXIT
+nosync: lda #3
+        jmp EXIT
+
+ws:     ldy #0                  ; wait for a sync mark, 65k tries, about 0.4 s
+        ldx #0
+q1:     bit VIA2
+        bpl q2
+        dey
+        bne q1
+        dex
+        bne q1
+        pla                     ; drop the return address; EXIT restores the stack from $49 anyway
+        pla
+        jmp nosync
+q2:     lda DATA
+        clv
+        rts
+
+; four bytes T0..T3 -> five GCR bytes GB..GB+4: the eight nibbles' 5-bit codes shifted in from the right
+enc:    ldy #0
+e1:     lda T0,y
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr nib
+        lda T0,y
+        and #$0f
+        jsr nib
+        iny
+        cpy #4
+        bne e1
+        rts
+nib:    tax
+        lda nibt,x
+        asl
+        asl
+        asl
+        sta CC
+        ldx #5
+e2:     asl CC
+        rol GB+4
+        rol GB+3
+        rol GB+2
+        rol GB+1
+        rol GB
+        dex
+        bne e2
+        rts
+
+; the data block image: first group, the repeated group (63 times), last group
+gt:     .byte $55,$dd,$b5,$2d,$4b, $52,$d4,$b5,$2d,$4b, $52,$dd,$a5,$29,$4a
+nibt:   .byte $0a,$0b,$12,$13,$0e,$0f,$16,$17,$09,$19,$1a,$1b,$0d,$1d,$1e,$15
+nt:     .byte 17,18,19,21       ; sectors, by zone 0..3
+tl:     .byte 9,11,17,8         ; tail gap after each data block
+elo:    .byte <6570,<7000,<7500,<8080   ; erase length: 1.05 revolutions
+ehi:    .byte >6570,>7000,>7500,>8080
