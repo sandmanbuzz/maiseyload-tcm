@@ -36,6 +36,33 @@ class RelDisk(unittest.TestCase):
         self.assertEqual([n for _, _, n in ents][-1], b"L11")
         self.assertEqual(len(ents), 14)
 
+    SUBS = {"NAME": "ZOOMIES", "BUILD": "BUILD 1E3F", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "ZOOMIES-ON/TCM"}
+
+    def test_story(self):
+        t = reldisk.story(self.SUBS)
+        lines = t.split(b"\r")
+        self.assertEqual(lines[-1], b"", "a CR ends every line")
+        self.assertLessEqual(max(map(len, lines)), 39)
+        self.assertTrue(all(0x20 <= c <= 0x5D and c != 0x5C for ln in lines for c in ln))
+        self.assertNotIn(b"@", t)
+        self.assertIn(b"8,174 BYTES A SECOND IN. 3,079 OUT.", t)
+        flat = b" ".join(lines)                                   # Krill's notice whole (BSD-3 condition 2)
+        self.assertIn(b"LOADER BY KRILL. COPYRIGHT 2022 GUNNAR RUTHENBERG. REDISTRIBUTION AND USE", flat)
+        self.assertIn(b"EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.", flat)
+
+    def test_story_refuses(self):
+        with self.assertRaises(ValueError):
+            reldisk.story({k: v for k, v in self.SUBS.items() if k != "LOAD"})
+        with self.assertRaises(ValueError):
+            reldisk.story(dict(self.SUBS, NAME="X" * 40))
+
+    def test_typer(self):
+        p = reldisk.typer_prg()
+        self.assertEqual(p[:2], b"\x01\x08")
+        self.assertIn(b"\x9e2061\x00", p)
+        self.assertIn(b"README TEXT,S,R", p)
+        self.assertLess(len(p), 254 * 2)
+
     def test_names_refused(self):
         for bad in ("A" * 17, "lower", "/\\_/\\", "Q\"", "{A0}", "^", "_"):
             with self.assertRaises(ValueError, msg=bad):

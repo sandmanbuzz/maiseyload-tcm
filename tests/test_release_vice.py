@@ -5,6 +5,7 @@ installer), LIST the directory, then LOAD the first file again through the insta
 """
 import os
 import sys
+import time
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -31,6 +32,43 @@ class Release(unittest.TestCase):
         on = reldisk.hook_prg(scron=True)
         img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), file=self.FILE, on=(self.ON, on))
         self.run_disk(img, ents, self.ON.lower(), on, first=self.ON.lower())
+
+    def test_readme(self):
+        """LOAD"README",8 and RUN with the hook installed: the typer types README TEXT a page at a time, a key
+        turns the page, and it ends at READY with the hook still in."""
+        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
+        text = reldisk.story(subs).decode("ascii").lower().split("\r")
+        img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
+                               readme_text=reldisk.story(subs), file=self.FILE)
+        path = os.path.join(ROOT, "build", "t_release.d64")
+        with open(path, "wb") as f:
+            f.write(img)
+        with Vice(path) as v:
+            v.wait_for("ready.", timeout=60, after="run")
+            v.type('load"readme",8\n')
+            v.wait_for("ready.", timeout=60, after='"readme",8')
+            v.type("run\n")
+            s = v.wait_for("run/stop: out", timeout=60)          # the first page: the screen was cleared
+            pages, seen = 1, []
+            while True:
+                seen += [ln.rstrip() for ln in s.splitlines()]
+                if "any key: more" not in s:
+                    break
+                self.assertLess(pages, 20, "the typer does not end")
+                v.type(" ")
+                deadline, old = time.time() + 60, s
+                while True:                                          # another page with its prompt, or READY at the end
+                    s = v.screen()                                   # (warp can type a page between two polls)
+                    if s != old and ("any key: more" in s or "ready." in s):
+                        break
+                    self.assertLess(time.time(), deadline, "no page and no READY:\n" + s)
+                    time.sleep(0.5)
+                pages += 1
+            print("pages", pages, file=sys.stderr)
+            for ln in (text[0], text[1], "loader by krill.", "everyone who ever waited for a 1541."):
+                self.assertIn(ln, seen, "%r not typed" % ln)
+            lo, hi = v.mem(0x0330, 0x0331)
+            self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost")
 
     def run_disk(self, img, ents, reload, prg, first=None):
         path = os.path.join(ROOT, "build", "t_release.d64")

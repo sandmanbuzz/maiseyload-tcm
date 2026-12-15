@@ -9,7 +9,10 @@ ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, ty
 CLI:
     python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --build "BUILD 1E3F" \\
         [--file ZOOMIES/TCM] [--prg PATH] [--on-file ZOOMIES-ON/TCM [--on-prg PATH]]
-        [--readme PATH --readme-text PATH] [--art PATH]
+        [--readme PATH | --typer] [--readme-text PATH | --story --load 8,174 --save 3,079] [--art PATH]
+--typer puts our reader (release/typer.s) as README; --story writes README TEXT from release/readme.txt, its @KEY@
+from --name, --build, --on-file and the two figures, which have no default: they come from the tagged
+PRG's claim run.
 --prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), second
 on the disk. --art is a text file, one line per entry
 (blank lines skipped). Prints {"out", "entries": [[type, blocks, name], ...]}."""
@@ -70,6 +73,53 @@ def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=Non
     return bytes(d.img), entries(d.img)
 
 
+COLS = 39                       # a 40th character wraps the cursor, and the CR after it leaves a blank line
+STORY = os.path.join(ROOT, "release", "readme.txt")
+KRLOOP = os.path.join(ROOT, "experiments", "gcr", "krloop.inc")
+
+
+def krill_notice():
+    """Krill's BSD-3 conditions and disclaimer as krloop.inc carries them (from "Redistribution"), one string:
+    the binary carries his loop, so the disk's documentation reproduces the notice (condition 2)."""
+    with open(KRLOOP, encoding="ascii") as f:
+        lines = [ln[1:].strip() for ln in f if ln.startswith(";   ")]
+    text = " ".join(lines)
+    i = text.index("Redistribution")
+    return text[i:]
+
+
+def wrap(text, cols=COLS):
+    out, line = [], ""
+    for w in text.split():
+        if line and len(line) + 1 + len(w) > cols:
+            out.append(line)
+            line = w
+        else:
+            line = (line + " " + w) if line else w
+    return out + [line] if line else out
+
+
+def story(subs, path=STORY):
+    """README TEXT's bytes: path's text with @KEY@ from subs (KRILL from krloop.inc), upper case, a CR a line.
+    ValueError on a key left over, a line over COLS, or a character with no plain PETSCII glyph."""
+    with open(path, encoding="ascii") as f:
+        text = f.read()
+    subs = dict(subs, KRILL="\n".join(wrap(krill_notice().upper())))
+    text = re.sub(r"@([A-Z]+)@", lambda m: str(subs[m.group(1)]) if m.group(1) in subs else m.group(0), text)
+    left = re.findall(r"@[A-Z]+@", text)
+    if left:
+        raise ValueError("readme: not given: %s" % ", ".join(sorted(set(left))))
+    out = bytearray()
+    for n, line in enumerate(text.split("\n")[:-1] if text.endswith("\n") else text.split("\n"), 1):
+        if len(line) > COLS:
+            raise ValueError("readme line %d: %d columns, the limit is %d: %r" % (n, len(line), COLS, line))
+        for c in line:
+            if not (0x20 <= ord(c) <= 0x5D) or c == "\\":
+                raise ValueError("readme line %d: %r has no plain PETSCII glyph" % (n, c))
+        out += line.encode("ascii") + b"\r"
+    return bytes(out)
+
+
 def del_entry(name):
     e = bytearray(32)
     e[2] = DEL_LOCKED
@@ -99,6 +149,23 @@ def hook_prg(scron=False):
     return r["prg"]
 
 
+TYPER = os.path.join(ROOT, "release", "typer.s")
+
+
+def typer_prg():
+    """The README reader (release/typer.s), assembled: a PRG at $0801."""
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        obj, out, cfg = (os.path.join(tmp, n) for n in ("t.o", "t.prg", "t.cfg"))
+        with open(cfg, "w") as f:
+            f.write("MEMORY { M: start=$07ff, size=$f801, file=%O; }\nSEGMENTS { CODE: load=M, type=rw; }\n")
+        subprocess.run(["ca65", TYPER, "-o", obj], check=True)
+        subprocess.run(["ld65", "-C", cfg, obj, "-o", out], check=True)
+        with open(out, "rb") as f:
+            return f.read()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
@@ -110,6 +177,10 @@ def main(argv=None):
     ap.add_argument("--on-prg", help="the screen-on build's PRG (default: built from this tree)")
     ap.add_argument("--readme", help="the README typer PRG")
     ap.add_argument("--readme-text", help="the README text, written as a SEQ file")
+    ap.add_argument("--typer", action="store_true", help="README: our reader, built from release/typer.s")
+    ap.add_argument("--story", action="store_true", help="README TEXT from release/readme.txt (needs --load, --save)")
+    ap.add_argument("--load", help="the claim's LOAD figure as printed, e.g. 8,174 (B/s)")
+    ap.add_argument("--save", help="the claim's SAVE figure as printed, e.g. 3,079 (B/s)")
     ap.add_argument("--art", help="directory art: one entry per line")
     a = ap.parse_args(argv)
 
@@ -123,9 +194,18 @@ def main(argv=None):
     try:
         if a.on_prg and not a.on_file:
             raise ValueError("--on-prg needs --on-file")
+        if a.typer and a.readme or a.story and a.readme_text:
+            raise ValueError("--typer with --readme, or --story with --readme-text")
+        if a.story and not (a.load and a.save):
+            raise ValueError("--story needs --load and --save (the tagged PRG's claim run)")
+        subs = {"NAME": a.name, "BUILD": a.build, "LOAD": a.load, "SAVE": a.save}
+        if a.on_file:
+            subs["ONFILE"] = a.on_file
+        readme = typer_prg() if a.typer else rd(a.readme) if a.readme else None
+        text = story(subs) if a.story else rd(a.readme_text) if a.readme_text else None
         on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True)) if a.on_file else None
         img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
-                          rd(a.readme) if a.readme else None, rd(a.readme_text) if a.readme_text else None, art, a.file, on)
+                          readme, text, art, a.file, on)
     except (ValueError, AssertionError) as e:
         print(json.dumps({"error": str(e)}))
         return 1

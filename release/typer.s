@@ -1,0 +1,106 @@
+; typer.s: the release disk's README reader (tools/reldisk.py typer_prg). LOAD"README",8 and RUN: it types
+; README TEXT (a SEQ file on the device it was loaded from) a character at a time, a screen a page; a key
+; turns the page, SHIFT types at full speed, RUN/STOP leaves. KERNAL calls only, so it runs with the hook
+; installed or not. Ours, public domain.
+CHROUT  = $ffd2
+CHRIN   = $ffcf
+GETIN   = $ffe4
+SETNAM  = $ffbd
+SETLFS  = $ffba
+OPEN    = $ffc0
+CLOSE   = $ffc3
+CHKIN   = $ffc6
+CLRCHN  = $ffcc
+READST  = $ffb7
+STOP    = $ffe1
+LF      = 2
+ROWS    = 23                    ; lines a page; the prompt takes the 24th row, the 25th stays clear
+
+        .org $07ff
+        .word $0801
+        .word bl1, 10
+        .byte $9e, "2061", 0
+bl1:    .word 0
+        ldx #0
+t0:     lda hello,x             ; clear, upper case/graphics, the case switch locked
+        jsr CHROUT
+        inx
+        cpx #hello_n
+        bne t0
+        lda #fn_n
+        ldx #<fn
+        ldy #>fn
+        jsr SETNAM
+        ldx $ba                 ; the device we came from (LOAD"README",8: 8); 8 if none
+        cpx #8
+        bcs t1
+        ldx #8
+t1:     lda #LF
+        ldy #LF
+        jsr SETLFS
+        jsr OPEN
+        bcs out
+        ldx #LF
+        jsr CHKIN
+        bcs out
+        lda #ROWS
+        sta row
+next:   jsr CHRIN
+        tax
+        jsr READST
+        sta st
+        and #$bf                ; anything but EOF: an error, the byte is not text
+        bne out
+        txa
+        jsr CHROUT
+        cmp #$0d
+        bne t2
+        dec row
+        bne t2
+        jsr page
+        bcs out
+t2:     jsr STOP
+        beq out
+        lda $028d               ; SHIFT: no delay
+        lsr
+        bcs t4
+        ldy #3                  ; about 4 ms a character (3 x 256 x 5 cycles)
+        ldx #0
+t3:     dex
+        bne t3
+        dey
+        bne t3
+t4:     bit st
+        bvc next                ; EOF came with that byte
+out:    jsr CLRCHN
+        lda #LF
+        jmp CLOSE
+; page: the prompt, a key, a clear screen (C: RUN/STOP)
+page:   jsr CLRCHN              ; GETIN reads the keyboard only with the file not the input
+        ldx #0
+p0:     lda more,x
+        jsr CHROUT
+        inx
+        cpx #more_n
+        bne p0
+p1:     jsr STOP
+        beq p2
+        jsr GETIN
+        beq p1
+        lda #$93
+        jsr CHROUT
+        lda #ROWS
+        sta row
+        ldx #LF
+        jmp CHKIN               ; C from CHKIN: 0, the file is the input again
+p2:     sec
+        rts
+
+hello:  .byte $93, $8e, $08
+hello_n = * - hello
+more:   .byte $12, " ANY KEY: MORE  RUN/STOP: OUT ", $92
+more_n  = * - more
+fn:     .byte "README TEXT,S,R"
+fn_n    = * - fn
+row:    .byte 0
+st:     .byte 0
