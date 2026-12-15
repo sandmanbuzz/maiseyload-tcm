@@ -36,7 +36,7 @@ class Release(unittest.TestCase):
     def test_readme(self):
         """LOAD"README",8 and RUN with the hook installed: the typer types README TEXT a page at a time, a key
         turns the page, and it ends at READY with the hook still in."""
-        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
+        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         text = reldisk.story(subs).decode("ascii").lower().split("\r")
         img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text=reldisk.story(subs), file=self.FILE)
@@ -156,7 +156,7 @@ class Release(unittest.TestCase):
         """The README tells a user to validate after a RUN/STOP in a SAVE: the stock DOS's V on the whole
         disk (the build line and the art are closed DEL entries with no blocks) ends 00, and leaves the
         directory listing and the blocks-free count as they were (the count, not the BAM's bitmap)."""
-        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
+        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                   readme_text=reldisk.story(subs), art=self.ART, file=self.FILE,
                                   on=(self.ON, reldisk.hook_prg(scron=True)))

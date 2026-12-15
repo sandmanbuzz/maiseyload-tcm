@@ -9,7 +9,7 @@ ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, ty
 CLI:
     python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --build "BUILD 1E3F" \\
         [--file MAISEYLOAD/TCM] [--prg PATH] [--on-file MAISEYLOAD-ON [--on-prg PATH]]
-        [--readme PATH | --typer] [--readme-text PATH | --story --load 8,174 --save 3,079] [--art PATH]
+        [--readme PATH | --typer] [--readme-text PATH | --story --ratio 20 --load 8,174 --save 3,079] [--art PATH]
 --typer puts our reader (release/typer.s) as README; --story writes README TEXT from release/readme.txt, its @KEY@
 from --name, --build, --on-file and the two figures, which have no default: they come from the tagged
 PRG's claim run.
@@ -186,7 +186,8 @@ def main(argv=None):
     ap.add_argument("--readme", help="the README typer PRG")
     ap.add_argument("--readme-text", help="the README text, written as a SEQ file")
     ap.add_argument("--typer", action="store_true", help="README: our reader, built from release/typer.s")
-    ap.add_argument("--story", action="store_true", help="README TEXT from release/readme.txt (needs --load, --save)")
+    ap.add_argument("--story", action="store_true", help="README TEXT from release/readme.txt (needs --ratio, --load, --save)")
+    ap.add_argument("--ratio", help="the claim's LOAD as a multiple of the KERNAL's, as printed, e.g. 20 (DTB's ratio)")
     ap.add_argument("--load", help="the claim's LOAD figure as printed, e.g. 8,174 (B/s)")
     ap.add_argument("--save", help="the claim's SAVE figure as printed, e.g. 3,079 (B/s)")
     ap.add_argument("--art", help="directory art: one entry per line")
@@ -204,9 +205,9 @@ def main(argv=None):
             raise ValueError("--on-prg needs --on-file")
         if a.typer and a.readme or a.story and a.readme_text:
             raise ValueError("--typer with --readme, or --story with --readme-text")
-        if a.story and not (a.load and a.save):
-            raise ValueError("--story needs --load and --save (the tagged PRG's claim run)")
-        subs = {"NAME": a.name, "BUILD": a.build, "LOAD": a.load, "SAVE": a.save}
+        if a.story and not (a.ratio and a.load and a.save):
+            raise ValueError("--story needs --ratio, --load and --save (the tagged PRG's claim run)")
+        subs = {"NAME": a.name, "BUILD": a.build, "RATIO": a.ratio, "LOAD": a.load, "SAVE": a.save}
         if a.on_file:
             subs["ONFILE"] = a.on_file
         readme = typer_prg() if a.typer else rd(a.readme) if a.readme else None

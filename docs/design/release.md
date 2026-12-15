@@ -51,13 +51,13 @@ bytes; `reldisk.pet` refuses lower case and the ASCII characters PETSCII draws a
 ```sh
 python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --file MAISEYLOAD/TCM \
     --prg <tagged hook PRG> --on-file MAISEYLOAD-ON --on-prg <tagged -ON PRG> \
-    --build "BUILD <hash>" --typer --story --load <B/s> --save <B/s> --art art.txt
+    --build "BUILD <hash>" --typer --story --ratio <x> --load <B/s> --save <B/s> --art art.txt
 ```
 
 Give `--prg` and `--on-prg` for the shipped disk: without them reldisk builds both from the working tree,
 which need not be the tag the claim was measured on.
 
-`--load` and `--save` have no default, so a disk cannot be built with stale figures.
+`--ratio`, `--load` and `--save` have no default, so a disk cannot be built with stale figures.
 
 ## The screen-on build
 

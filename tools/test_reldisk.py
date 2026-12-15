@@ -46,7 +46,7 @@ class RelDisk(unittest.TestCase):
         self.assertEqual([n for _, _, n in ents][-1], b"L11")
         self.assertEqual(len(ents), 14)
 
-    SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MAISEYLOAD-ON"}
+    SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MAISEYLOAD-ON"}
 
     def test_story(self):
         t = reldisk.story(self.SUBS)
