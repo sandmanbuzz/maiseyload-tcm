@@ -16,8 +16,10 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
 - **Device 8 alone on the bus.** Silencers are not in the hook; on a mixed bus the probe declines and the
   ROM path runs. The README says so beside the number.
 - **The claim figure is screen off, REU off.** The hook blanks the screen during a transfer (the allowed
-  exception for the stock-KERNAL loader). The claim run is DTB 1.1 on the tagged PRG, 0 bad bytes; its
-  figures replace 8,174 and 3,079 (measured on `ef4b1fd`) everywhere.
+  exception for the stock-KERNAL loader). The claim run is DTB 1.1 on the tagged PRG, 0 bad bytes, with the
+  **stock KERNAL and the stock 1541 DOS ROM** (the bench's usual JiffyDOS ROMs swapped out, as the README
+  says "stock C64, stock 1541" and the public table is stock); its figures replace 8,174 and 3,079 (measured
+  on `ef4b1fd`) everywhere. If the run cannot be stock, the README's line changes instead.
 - **The standalone LD/LD2** and the installer and crunching of `loader-packaging.md` are not in this release.
 
 ## The disk
@@ -59,6 +61,9 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
 
 - The story is a SEQ file (P1), upper case, at most 39 columns a line (a 40th wraps the cursor and the CR
   after it leaves a blank line). `@KEY@` fields come from the build's parameters.
+- **Credits.** Krill (the read loop and the send's shape) and Shrydar (the half-step between tracks, by way
+  of Krill's loader) are the outside work in the hook PRG; `fastboot1541` is in the standalone LD only.
+  The memory line lists what the hook holds: $D000-$FFFF under I/O and the KERNAL, $02A7-$02FF, $0334-$033B.
 - **Krill's notice.** The hook's drive code carries Krill's read loop (`krloop.inc`, BSD-3). Condition 2
   asks for the notice in the binary's documentation, so `reldisk.story` writes the whole notice from
   `krloop.inc` into the README. The public-domain line covers our own work only.

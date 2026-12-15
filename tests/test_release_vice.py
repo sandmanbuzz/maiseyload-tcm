@@ -65,7 +65,7 @@ class Release(unittest.TestCase):
                     time.sleep(0.5)
                 pages += 1
             print("pages", pages, file=sys.stderr)
-            for ln in (text[0], text[1], "loader by krill.", "everyone who ever waited for a 1541."):
+            for ln in (text[0], text[1], "loader by krill.", "beat, and to everyone who ever waited", "for a 1541."):
                 self.assertIn(ln, seen, "%r not typed" % ln)
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost")
