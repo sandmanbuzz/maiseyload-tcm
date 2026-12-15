@@ -186,7 +186,7 @@ def session(u, a, log, sleep):
         w = debugstream.Watch(u, ring=1500000).start()
         w.cold(300)
     try:
-        r["load"] = measure(u, "load", a.load_wait if not w else 30, log, sleep)
+        r["load"] = measure(u, "load", a.load_wait, log, sleep)
         if w:
             import loadtime
             ed = w.edges_since(0)

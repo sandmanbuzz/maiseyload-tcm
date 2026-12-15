@@ -3,14 +3,15 @@
 ; hbus: LISTEN n, UNLISTEN for n = 4..30 but 8, by the KERNAL. LISTEN leaves ATN held; a device that is
 ; not n lets go of DATA once it has taken the byte, so the UNLISTEN finds no acknowledge (ST $80) unless n
 ; answers (ST 0). Any other ST is drive 8 (or another) still deciding when the UNLISTEN starts: it holds
-; DATA, then no one takes the byte (ST $03; VICE, right after a LOAD or a QUIT). That n is asked again, 8
-; times at most; then it counts as present. C clear: n (bo) answered or stayed unclear; C set: none did.
+; DATA, then no one takes the byte (ST $03; VICE, right after a LOAD or a QUIT). That n is asked again, 6
+; times at most; then it counts as absent (the 1581 clone holds DATA for every other address, ST 3, for
+; good). C clear: n (bo) answered; C set: none did.
 ; $90 left 0.
 hbus:   ldy #4
 hu1:    sty bo
         cpy #8
         beq hu2
-        lda #80
+        lda #6
         sta hbt
 hu4:    lda bo
         kcall LISTEN
@@ -25,7 +26,7 @@ hu4:    lda bo
         beq hu3                 ; n answered
         dec hbt
         bne hu4
-        rts
+        beq hu2                 ; never acknowledged: not a listener (the 1581 clone holds DATA for other addresses, ST 3)
 hu2:    ldy bo
         iny
         cpy #31
