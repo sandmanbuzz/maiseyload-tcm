@@ -133,6 +133,15 @@ def fast_format(u, a, log, sleep):
     """The fast formatter (tools/hw/fmthw.py's run, ~63 s against ~150 s of DOS N0:), on the physical drive: 10 is the
     clone, renumbered to 8 only afterwards. It resets the machine, so it runs first; the hook goes in after."""
     import fmthw
+    u.reset()
+    sleep(6)
+    line(u, 'load"$",%d' % (10 if a.drive81 else 8), sleep)
+    sleep(8)
+    line(u, "list", sleep)
+    sleep(2)
+    head = [x for x in screen(u).split("\n") if x.strip()]
+    a.header = next((x for x in head if x.startswith("0 ") and '"' in x), " | ".join(head)[:80])    # the line with the disk's name and id, before the format
+    log("directory header before the format: %s" % a.header)
     if not os.path.exists(fmthw.PRG):
         raise loadkit.Refused("build %s first (make -f experiments/fmt/Makefile.fmt ../../build/fmtprg.prg)" % fmthw.PRG)
     ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait)
@@ -327,7 +336,7 @@ def main(argv=None):
         finally:
             if fake:
                 fake.stop()
-    print(json.dumps({"exit": code, "media": a.media, "tip": tip(), "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
+    print(json.dumps({"exit": code, "media": a.media, "header": getattr(a, "header", ""), "tip": tip(), "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
                       "log": os.path.relpath(path, loadkit.ROOT)}))
     return code
 
