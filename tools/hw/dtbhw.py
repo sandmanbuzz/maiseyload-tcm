@@ -168,6 +168,11 @@ def session(u, a, log, sleep):
         log("device 8 ($A6E9, 8 = a 1581): %s" % screen(u).strip().split("\n")[-8:])
         if "dev8:8" not in screen(u).lower().replace(" ", ""):
             raise loadkit.Refused("device 8 is not the 1581 after the renumber")
+    for i in range(a.bump):                 # the DOS's BUMP job ($C0) in job slot 0: the head to the stop
+        line(u, 'open15,8,15:print#15,"m-w"chr$(0)chr$(0)chr$(1)chr$(192):close15', sleep)
+        sleep(3)
+    if a.bump:
+        log("head bumped %d times" % a.bump)
     if not a.fast_format:
         line(u, 'open15,8,15,"n0:dtb run,dr":close15', sleep)
         log("formatting the disk in drive 8, no contact for %d s" % a.format_wait)
@@ -249,6 +254,7 @@ def main(argv=None):
     ap.add_argument("--no-1541", action="store_true", help="with --drive81: the 1541 is off the bus; only the 1581 is renumbered")
     ap.add_argument("--no-renum", action="store_true", help="with --drive81: the 1581 is already device 8 (no renumbering)")
     ap.add_argument("--trace", action="store_true", help="the LOAD's IEC bursts from the debug stream (loadtime.bursts)")
+    ap.add_argument("--bump", type=int, default=0, help="bump the 1541's head this many times before the format")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     if not a.dry_run:
