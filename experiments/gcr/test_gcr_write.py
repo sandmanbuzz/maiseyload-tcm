@@ -2777,6 +2777,8 @@ class Hook(unittest.TestCase):
     K = 10
     DEC = 1
     BENCH = True            # blog's log at $FF00 (cmdlog)
+    FILE_MAX = 7.0          # s for DTB's file phase (blanked; 7.55 s screen on)
+    FILE_MIN = 0.0          # (HookOn: above the blanked time, so the bad lines were there: the screen stayed on)
     VEC = bytes([0x11, 0x22, 0x33, 0x44, 0x55, 0x66])
 
     def setUp(self):
@@ -2937,7 +2939,8 @@ class Hook(unittest.TestCase):
                 self.cmdlog(v, L, what)
                 self.assertEqual(rec["nrej"], 0, what + ": no block rejected")
                 tf = (rec["t"][3] - rec["t"][2]) / self.hz()
-                self.assertLess(tf, 7.0, what + ": the file in %.3f s: not blanked (7.55 s screen on)" % tf)
+                self.assertLess(tf, self.FILE_MAX, what + ": the file in %.3f s: not blanked (7.55 s screen on)" % tf)
+                self.assertGreater(tf, self.FILE_MIN, what + ": the file in %.3f s: blanked (6.55 s)" % tf)
                 tq = (rec["t"][4] - rec["t"][3]) / self.hz()
                 self.assertLess(tq, 0.5, what + ": QUIT %.3f s: quit5's guard refused the stock ROM" % tq)
             fast, ftod = rec["cycles"], rec["tod"]
@@ -2971,7 +2974,7 @@ class Hook(unittest.TestCase):
             self.cmdlog(v, L, "vic")
             self.assertEqual(rec["nrej"], 0, "no block rejected (a rescued track-last one costs a command)")
             tf = (rec["t"][3] - rec["t"][2]) / self.hz()
-            self.assertLess(tf, 7.0, "the file in %.3f s: sprite DMA in the load" % tf)
+            self.assertLess(tf, self.FILE_MAX, "the file in %.3f s: sprite DMA in the load" % tf)
         finally:
             v.close()
 
@@ -4180,6 +4183,22 @@ class HookSaveTrace(HookSave):
             v.close()
 
 
+class HookOn(Hook):
+    """The screen-on build (ldtool scron: SCRON, non-RES, ATN-paced send): the screen and the sprites stay on
+    through the LOAD, every byte still right. fast2.md, "A screen-on build", design A: about 7.55 s of file."""
+    FILE_MAX, FILE_MIN = 8.0, 7.0  # 7.38 s here (6.55 s blanked)
+
+    def image(self, tag, prg, **kw):
+        return Hook.image(self, tag, prg, scron=True, **kw)
+
+
+class HookSaveOn(HookSave):
+    """The screen-on build's SAVE (SCRON): blanked still, as the RES build's (sv.s's send lost its raster guard
+    in 5b17dd3; screen on, it fell back to the ROM's SAVE at 1 byte); the LOAD alone keeps the screen on."""
+    def image(self, tag, prg, **kw):
+        return Hook.image(self, tag, prg, scron=True, **kw)
+
+
 class HookResDump(HookRes):
     """Reference: a normal hook LOAD (QUIT and the DOS's full reset), the error channel read, then the drive's RAM."""
     def image(self, tag, prg, **kw):
@@ -4395,3 +4414,4 @@ class HookNtsc(Hook):
 
 if __name__ == "__main__":
     unittest.main()
+

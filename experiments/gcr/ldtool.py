@@ -232,7 +232,7 @@ def dir_first(d, name):
 
 
 def build(prg, name=b"X", bench=False, rbase=None, ldname=b"LD", bad=None, reserve=(), nostart=False, k=10,
-          before=(), pattern=None, after=(), fault=None, hook=False, test=False, gbad=False, badid=False, ident=ID, dec=1, res=None, resdrv=None, rgbad=False, flip=None, nmi=False, h81=False):
+          before=(), pattern=None, after=(), fault=None, hook=False, test=False, gbad=False, badid=False, ident=ID, dec=1, res=None, resdrv=None, rgbad=False, flip=None, nmi=False, h81=False, scron=False):
     """prg: the file (load address first), laid out at interleave k (d64lay: the DOS's rule) after the files
     in before ((name, data) pairs: they come first on the disk and in the directory). LD looks for pattern
     (default: name; the DOS's '?' and '*'). bad: a block LD never accepts (the fallback's test: BADT/BADS).
@@ -247,12 +247,17 @@ def build(prg, name=b"X", bench=False, rbase=None, ldname=b"LD", bad=None, reser
     nmi (hook, test): CIA 2's timer A raises NMIs through every track's burst.
     h81 (hook): the 1581 build: srv81 (ld_s81.bin: code, then LO and HI) under I/O instead of the 1541's drive side and
     the SAVE; a plain (non-RES) h4 with RAW (H81, ld.s hookres.s).
+    scron (hook): the screen-on build (SCRON): the screen and the sprites left as they are, so a non-RES hook (no
+    BST: the ATN-paced send, which bad lines only slow); fast2.md, "A screen-on build", design A.
     Returns {prg, d64, labels, chain, rbase, ...}."""
+    if scron:
+        assert hook and not res and not h81, "ld: SCRON is a non-RES 1541 hook"
+        res = False
     if h81:
         assert hook and not res, "ld: H81 is a non-RES hook"
         res = False
     res = hook if res is None else res               # RES (srv5 stays between LOADs) is the hook's default
-    base_defs = (("HOOK",) + (("TEST",) if test else ()) + (("BADID",) if badid else ()) + (("NMIT",) if nmi else ()) + (("RES", "BST") if res else ()) + (("BST", "H81") if h81 else ())) if hook else ()
+    base_defs = (("HOOK",) + (("TEST",) if test else ()) + (("BADID",) if badid else ()) + (("NMIT",) if nmi else ()) + (("RES", "BST") if res else ()) + (("BST", "H81") if h81 else ()) + (("SCRON",) if scron else ())) if hook else ()
     load = prg[0] | prg[1] << 8
     assert len(prg) >= 3, "ld: a PRG with no byte after its load address"
     nblk = (len(prg) + 253) // 254
@@ -359,6 +364,7 @@ def main():
     ap.add_argument("--test", action="store_true", help="the hook with the VICE tests' driver")
     ap.add_argument("--h81", action="store_true", help="the 1581 hook (srv81)")
     ap.add_argument("--no-res", action="store_true", help="the hook QUITs after every LOAD (srv5 not kept resident)")
+    ap.add_argument("--screen-on", action="store_true", help="the screen-on hook (SCRON: non-RES, screen left on)")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "ld.d64"))
     a = ap.parse_args()
     if a.file:
@@ -368,7 +374,7 @@ def main():
         prg = test_file(a.blocks)
     hook = a.hook or a.test
     r = build(prg, a.name.encode(), a.bench, k=a.k, hook=hook, test=a.test, ldname=b"H" if hook else b"LD",
-              res=False if a.no_res or a.h81 else None, h81=a.h81)
+              res=False if a.no_res or a.h81 or a.screen_on else None, h81=a.h81, scron=a.screen_on)
     with open(a.out, "wb") as f:
         f.write(r["d64"])
     with open(os.path.splitext(a.out)[0] + ".prg", "wb") as f:

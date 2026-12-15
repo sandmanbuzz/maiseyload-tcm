@@ -122,10 +122,15 @@ hm9z:   lda $d015               ; ours from here: the screen and the sprites off
         lda $d011               ; back. KERNAL loader only: not approved for breadbin's own kernel
         and #$7f
         sta hd11
+.ifdef SCRON                    ; the screen-on build (no BST: the ATN-paced send, which bad lines only slow)
+        bit hmd                 ; but a SAVE blanked still: sv.s's send has no raster guard (5b17dd3)
+        bpl hm9s
+.endif
         and #$6f
         sta $d011
         lda #0
         sta $d015
+hm9s:
         lda $b9                 ; the state that is put back on every way out
         sta hsa
         lda $02
@@ -860,9 +865,11 @@ hdef:   ldx #8
 hpr0:   .byte 0
 hrs:    .byte 0                 ; 1: this LOAD found srv5 resident (no upload)
 .endif
-.ifdef H81
+.ifndef RES
+.if .defined(H81) .or .defined(TEST) ; H81, or a non-RES TEST build (SCRON): hookdrv.s's probe
 hprb:   clc                     ; (the test driver's probe: no srv5 here)
         rts
+.endif
 .endif
 hrti:
 .ifdef BST                      ; RESTORE in a LOAD: h4's burst cannot wait for it, and it pushes into the block
