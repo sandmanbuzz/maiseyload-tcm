@@ -32,19 +32,20 @@ runs it in VICE. In directory order:
 
 | entry | type | what |
 |---|---|---|
-| `ZOOMIES/TCM` | PRG | the hook (RES, BST). First, so `LOAD"*",8,1` and `RUN` installs it. |
-| `ZOOMIES-ON/TCM` | PRG | the screen-on build (`ldtool.py --hook --screen-on`) |
+| `MAISEYLOAD/TCM` | PRG | the hook (RES, BST). First, so `LOAD"*",8,1` and `RUN` installs it. |
+| `MAISEYLOAD-ON` | PRG | the screen-on build (`ldtool.py --hook --screen-on`) |
 | `BUILD ...` | DEL< | the build line: version and short hash |
 | `README` | PRG | our typer (`release/typer.s`) |
 | `README TEXT` | SEQ | the story (`release/readme.txt`) |
 | art lines | DEL< | the directory art, one entry a line, `{xx}` for graphics bytes |
 
-The name is a placeholder (ZOOMIES): the owner has not committed to one. Names are at most 16 PETSCII
+The name is the owner's, committed 2026-12-15: `MAISEYLOAD/TCM`. The -ON file's name is a working
+choice (`MAISEYLOAD-ON`): `MAISEYLOAD-ON/TCM` is 17 bytes, one over the limit. Names are at most 16 PETSCII
 bytes; `reldisk.pet` refuses lower case and the ASCII characters PETSCII draws as other glyphs.
 
 ```sh
-python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --file ZOOMIES/TCM \
-    --prg <tagged hook PRG> --on-file ZOOMIES-ON/TCM --on-prg <tagged -ON PRG> \
+python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --file MAISEYLOAD/TCM \
+    --prg <tagged hook PRG> --on-file MAISEYLOAD-ON --on-prg <tagged -ON PRG> \
     --build "BUILD <hash>" --typer --story --load <B/s> --save <B/s> --art art.txt
 ```
 

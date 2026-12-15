@@ -7,8 +7,8 @@ punctuation; `[` and `]` are PETSCII's own) and `{xx}` puts a raw byte, for grap
 ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, type $C0) with no blocks.
 
 CLI:
-    python3 tools/reldisk.py --out build/release.d64 --name ZOOMIES --build "BUILD 1E3F" \\
-        [--file ZOOMIES/TCM] [--prg PATH] [--on-file ZOOMIES-ON/TCM [--on-prg PATH]]
+    python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --build "BUILD 1E3F" \\
+        [--file MAISEYLOAD/TCM] [--prg PATH] [--on-file MAISEYLOAD-ON [--on-prg PATH]]
         [--readme PATH | --typer] [--readme-text PATH | --story --load 8,174 --save 3,079] [--art PATH]
 --typer puts our reader (release/typer.s) as README; --story writes README TEXT from release/readme.txt, its @KEY@
 from --name, --build, --on-file and the two figures, which have no default: they come from the tagged
@@ -178,10 +178,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--name", required=True, help="the disk's name")
-    ap.add_argument("--file", help="the first file's name (default: --name), e.g. ZOOMIES/TCM")
+    ap.add_argument("--file", help="the first file's name (default: --name), e.g. MAISEYLOAD/TCM")
     ap.add_argument("--build", required=True, help="the build line, e.g. BUILD 1E3F")
     ap.add_argument("--prg", help="the product PRG (default: the hook, built from this tree)")
-    ap.add_argument("--on-file", help="the screen-on build's name, e.g. ZOOMIES-ON/TCM (none: not on the disk)")
+    ap.add_argument("--on-file", help="the screen-on build's name, e.g. MAISEYLOAD-ON (none: not on the disk)")
     ap.add_argument("--on-prg", help="the screen-on build's PRG (default: built from this tree)")
     ap.add_argument("--readme", help="the README typer PRG")
     ap.add_argument("--readme-text", help="the README text, written as a SEQ file")

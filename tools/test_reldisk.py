@@ -12,15 +12,15 @@ class RelDisk(unittest.TestCase):
     PRG = b"\x01\x08" + bytes(range(256)) * 3            # 770 bytes: 4 blocks
 
     def test_layout(self):
-        img, ents = reldisk.build("ZOOMIES", "BUILD 1E3F", self.PRG, readme=b"\x01\x08\x00\x00",
-                                  readme_text=b"HELLO\r", art=["=" * 16, " {B0}{AE} CAT"], file="ZOOMIES/TCM")
+        img, ents = reldisk.build("MAISEYLOAD", "BUILD 1E3F", self.PRG, readme=b"\x01\x08\x00\x00",
+                                  readme_text=b"HELLO\r", art=["=" * 16, " {B0}{AE} CAT"], file="MAISEYLOAD/TCM")
         self.assertEqual(d64lay.validate(bytearray(img)), [])
-        self.assertEqual(ents, [(0x82, 4, b"ZOOMIES/TCM"), (0xC0, 0, b"BUILD 1E3F"), (0x82, 1, b"README"),
+        self.assertEqual(ents, [(0x82, 4, b"MAISEYLOAD/TCM"), (0xC0, 0, b"BUILD 1E3F"), (0x82, 1, b"README"),
                                 (0x81, 1, b"README TEXT"), (0xC0, 0, b"=" * 16), (0xC0, 0, b" \xb0\xae CAT")])
         bam = img[d64lay.offset(18, 0):d64lay.offset(18, 0) + 256]
-        self.assertEqual(bam[0x90:0xa0], b"ZOOMIES".ljust(16, b"\xa0"))
+        self.assertEqual(bam[0x90:0xa0], b"MAISEYLOAD".ljust(16, b"\xa0"))
         self.assertEqual(bam[0xa2:0xa4], b"TC")
-        chain, data = d64lay.chain_of(bytearray(img), b"ZOOMIES/TCM")
+        chain, data = d64lay.chain_of(bytearray(img), b"MAISEYLOAD/TCM")
         self.assertEqual(data, self.PRG)
 
     def test_del_chain(self):
@@ -46,7 +46,7 @@ class RelDisk(unittest.TestCase):
         self.assertEqual([n for _, _, n in ents][-1], b"L11")
         self.assertEqual(len(ents), 14)
 
-    SUBS = {"NAME": "ZOOMIES", "BUILD": "BUILD 1E3F", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "ZOOMIES-ON/TCM"}
+    SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MAISEYLOAD-ON"}
 
     def test_story(self):
         t = reldisk.story(self.SUBS)

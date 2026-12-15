@@ -17,7 +17,7 @@ ILOAD_ROM = 0xF4A5
 
 
 class Release(unittest.TestCase):
-    NAME, FILE, ON, BUILD = "ZOOMIES", "ZOOMIES/TCM", "ZOOMIES-ON/TCM", "BUILD TEST"
+    NAME, FILE, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MAISEYLOAD-ON", "BUILD TEST"
     ART = ["================", "IN MEMORY OF", " MOUSE", "================"]
 
     def test_autostart_list_and_reload(self):
@@ -27,7 +27,7 @@ class Release(unittest.TestCase):
         self.run_disk(img, ents, self.FILE, r)
 
     def test_screen_on(self):
-        """The screen-on build as a user picks it: LOAD"ZOOMIES-ON/TCM",8,1 by hand (it is second), RUN, then
+        """The screen-on build as a user picks it: LOAD"MAISEYLOAD-ON",8,1 by hand (it is second), RUN, then
         the same LOAD again through it."""
         on = reldisk.hook_build(scron=True)
         img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), file=self.FILE, on=(self.ON, on["prg"]))
