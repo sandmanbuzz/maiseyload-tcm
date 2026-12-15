@@ -20,6 +20,9 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
   **stock KERNAL and the stock 1541 DOS ROM** (the bench's usual JiffyDOS ROMs swapped out, as the README
   says "stock C64, stock 1541" and the public table is stock); its figures replace 8,174 and 3,079 (measured
   on `ef4b1fd`) everywhere. If the run cannot be stock, the README's line changes instead.
+- **"Stock", not "vintage"** (owner, 2026-12-15). The README keeps "STOCK C64, STOCK 1541" with figures
+  from a C64 Ultimate: it is a stock C64 configuration Commodore sells now, and the 1541 is stock for its
+  period. Nothing on the disk claims a vintage C64; add no claim beyond "stock".
 - **The standalone LD/LD2** and the installer and crunching of `loader-packaging.md` are not in this release.
 
 ## The disk
@@ -84,9 +87,6 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   land before the tag or it means a new tag.
 - The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
-- The owner's call: the README says "STOCK C64, STOCK 1541" while our figures come from a C64 Ultimate
-  (stock ROMs, a physical 1541). Either the claim run is on a breadbin, or the README says Ultimate as the
-  submission note does.
 
 ## The submission note (draft; the owner sends it)
 
