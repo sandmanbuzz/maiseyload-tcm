@@ -306,3 +306,39 @@ class E9(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "hw"))
+from rpmhw import gcr_header, rpm_of  # noqa: E402
+
+
+class R1(unittest.TestCase):
+    """rpm1541 (job $E0): the spindle speed from one header to the same header 4 revolutions on, against
+    VICE's set speed. tools/ci/run.sh test-only T="experiments.fmt.test_fmt.R1" """
+    def measure(self, extra, tracks=(1, 18, 35)):
+        import subprocess
+        subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt",
+                        "../../build/rpm1541.bin"], check=True)
+        code = open(os.path.join(dlab.BUILD, "rpm1541.bin"), "rb").read()
+        L = dlab.DLab(dlab.blank_image("r1", kind="g64"), extra=extra)
+        out = {}
+        try:
+            L.poke(0x0300, code)
+            for t in tracks:
+                L.poke(0x0480, bytes(12))
+                L.job(0xB0, t, 0)                 # SEEK: the head to track t first
+                r = L.job(0xE0, t, 0)
+                res = L.peek(0x0480, 0x048b)
+                cyc = res[1] | res[2] << 8 | res[3] << 16
+                out[t] = (r, res[0], res[4], rpm_of(cyc)[0])
+                print("R1 %s: track %d: job $%02x status %d revs %d headers %d dos-track %d header %s cycles %d rpm %.2f" % (
+                    extra, t, r, res[0], res[4], res[5], res[6], gcr_header(res[8:12]), cyc, out[t][3]), file=sys.stderr)
+        finally:
+            L.close()
+        return out
+
+    def test_rpm(self):
+        for extra, want in (((), 300.0), (("-drive8rpm", "29000"), 290.0), (("-drive8rpm", "31000"), 310.0)):
+            for t, (r, st, revs, rpm) in self.measure(extra).items():
+                self.assertEqual((r, st, revs), (1, 1, 4), (extra, t))
+                self.assertAlmostEqual(rpm, want, delta=0.5, msg=(extra, t))

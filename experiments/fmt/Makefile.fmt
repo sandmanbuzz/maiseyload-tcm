@@ -10,3 +10,7 @@
 ../../build/fmt1581.bin: fmt1581.s fmt1581.cfg
 	ca65 -l ../../build/fmt1581.lst fmt1581.s -o ../../build/fmt1581.o
 	ld65 -C fmt1581.cfg ../../build/fmt1581.o -o ../../build/fmt1581.bin -m ../../build/fmt1581.map
+
+../../build/rpm1541.bin: rpm1541.s fmt1541.cfg
+	ca65 -l ../../build/rpm1541.lst rpm1541.s -o ../../build/rpm1541.o
+	ld65 -C fmt1541.cfg ../../build/rpm1541.o -o ../../build/rpm1541.bin
