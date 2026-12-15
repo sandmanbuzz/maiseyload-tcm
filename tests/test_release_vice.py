@@ -27,22 +27,21 @@ class Release(unittest.TestCase):
         with open(path, "wb") as f:
             f.write(img)
         with Vice(path) as v:                                   # autostart: LOAD"*",8,1 and RUN
-            v.wait_for("READY.", timeout=60, after="RUN")
+            v.wait_for("ready.", timeout=60, after="run")
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the installer did not take ILOAD")
-            v.type('LOAD"$",8\n')
-            v.wait_for("READY.", timeout=60, after="LOAD")
-            v.type("LIST\n")
-            s = v.wait_for("BLOCKS FREE", timeout=30)
+            v.type('load"$",8\n')                                  # keybuf text: lower case is unshifted PETSCII
+            v.wait_for("ready.", timeout=60, after="load")
+            v.type("list\n")
+            s = v.wait_for("blocks free", timeout=30).upper()     # screen_to_text gives lower case
             print(s, file=sys.stderr)
-            self.assertIn('"%s"' % self.NAME, s)
-            self.assertIn("TC 2A", s)
+            self.assertIn('0 "%s" TC 2A' % self.NAME.ljust(16), s)
             for t, n, name in ents:
                 line = '%-5d"%s"' % (n, name.decode("latin-1"))
                 self.assertTrue(any(ln.startswith(line) and ln.rstrip().endswith(reldisk.TYPES[t])
                                     for ln in s.splitlines()), "%r not listed as %s" % (line, reldisk.TYPES[t]))
-            v.type('LOAD"%s",8\n' % self.FILE)                     # through the hook now
-            v.wait_for("READY.", timeout=60, after='"%s",8' % self.FILE)
+            v.type('load"%s",8\n' % self.FILE.lower())                     # through the hook now
+            v.wait_for("ready.", timeout=60, after='"%s",8' % self.FILE.lower())
             got = bytes(v.mem(0x0801, 0x0801 + len(prg) - 3))
             self.assertEqual(got, prg[2:], "the reload through the hook differs from the file")
             lo, hi = v.mem(0x0330, 0x0331)
