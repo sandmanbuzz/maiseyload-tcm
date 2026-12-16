@@ -122,35 +122,35 @@ before and after).
 2 ILOAD hooked (the hook resident, a cartridge): that `LOAD` at once. A failed fallback: NEW and READY.
 
 **Measured** (VICE in the container, warp, screen on, emulated seconds from the first `LOAD` to READY after
-the install, less VICE's typing of `RUN`; `experiments/gcr/test_hkboot.py`, stage as committed, tip 0567be6).
+the install, less VICE's typing of `RUN`; `experiments/gcr/test_hkboot.py`, tip 04de3f4).
 Plain: `LOAD"MAISEYLOAD/HOOK",8,1` and `RUN` on the release disk.
 
 | ROMs | today (hook first) | staged | plain hook |
 |---|---|---|---|
-| stock, PAL | 29.25 | 9.83 (2.98x) | 29.06 |
-| stock, NTSC | 29.01 | 9.83 (2.95x) | 29.08 |
-| JiffyDOS KERNAL, stock drive, PAL | 29.11 | 10.04 (2.90x) | 29.09 |
-| stock KERNAL, JiffyDOS drive, PAL | 22.98 | 8.67 (2.65x) | 23.81 |
-| stock KERNAL, JiffyDOS drive, NTSC | 22.95 | 8.67 (2.65x) | 23.81 |
-| JiffyDOS both, PAL | 5.51 | 7.46 | 6.92 |
-| JiffyDOS both, NTSC | 5.51 | 7.47 | 6.90 |
-| stock, PAL-N (Drean) | | 9.84 | |
-| stock, old NTSC VIC (6567R56A) | | 9.85 | |
+| stock, PAL | 29.25 | 9.86 (2.97x) | 29.09 |
+| stock, NTSC | 29.02 | 9.84 (2.95x) | 29.06 |
+| JiffyDOS KERNAL, stock drive, PAL | 29.21 | 10.04 (2.91x) | 29.10 |
+| stock KERNAL, JiffyDOS drive, PAL | 22.96 | 8.67 (2.65x) | 23.81 |
+| stock KERNAL, JiffyDOS drive, NTSC | 22.75 | 8.68 (2.62x) | 23.78 |
+| JiffyDOS both, PAL | 5.52 | 7.47 | 6.92 |
+| JiffyDOS both, NTSC | 5.50 | 7.47 | 6.90 |
+| stock, PAL-N (Drean) | | 9.83 | |
+| stock, old NTSC VIC (6567R56A) | | 9.84 | |
 
-Stock PAL: the stage's KERNAL `LOAD` 3.38 s, checks and `M-W` 0.36 s, the transfer 5.87 s (133 ms a block),
-the install 0.22 s.
+Stock PAL: the stage's KERNAL `LOAD` 3.39 s, checks and `M-W` 0.36 s, the transfer 5.88 s (134 ms a block),
+the install 0.23 s.
 
 **Checked** (every row): the install (`$02A7-$02FF`, `$0330-$033B`, `$D000-$FFFF` under ROM, the PRG at
 the installer's entry, `$2B-$32`) is byte-identical to today's, but `frm` (the installer's frame measure);
 the plain row's too; a `LOAD` of the hook afterwards goes through the hook (reason 0, 44 blocks, exact).
 
-**Fallbacks** (stock PAL, VICE): a wrong ROM signature (before any `M-W`) 31.41 s; a wrong XOR (after the
-whole transfer) 37.62 s; the hook rewritten in place (`HkBootMoved`: `MANXLOAD/TCM` on the hook's old chain,
+**Fallbacks** (stock PAL, VICE): a wrong ROM signature (before any `M-W`) 31.44 s; a wrong XOR (after the
+whole transfer) 37.60 s; the hook rewritten in place (`HkBootMoved`: `MANXLOAD/TCM` on the hook's old chain,
 the hook after it; the walk ends on a wrong chain or XOR, then the KERNAL loads the right file by name)
-38.13 s; RUN 5.3 s after the `LOAD` with the motor stopped 16.53 s (the wire, after the wait). The reinstall
+38.14 s; RUN 5.3 s after the `LOAD` with the motor stopped 16.52 s (the wire, after the wait). The reinstall
 with the hook resident (`LOAD"MAISEYLOAD/TCM",8,1` and `RUN` again; flag 2): 3.17 s against today's 2.23
 (JiffyDOS both 4.12 against 2.96; JiffyDOS KERNAL 4.30 against 3.14). After RUN/STOP-RESTORE (flag 0):
-10.59 s against 29.74. Each leaves the install as today's; the reinstall's comparison skips the hook's LOAD
+10.39 s against 29.74. Each leaves the install as today's; the reinstall's comparison skips the hook's LOAD
 scratch (`REC` to `BUFP`'s page, `hookcfg.inc`: what the last LOAD read; JiffyDOS both differs at `$FEE1`).
 
 **What it overwrites and needs.** `$C000-$C0EE` (the receiver: `LOAD"*",8,1` and `RUN` now changes it, today's
@@ -167,7 +167,7 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
   the owner's call.
 - The hook (not the stage): with the JiffyDOS KERNAL, a `LOAD"MAISEYLOAD/TCM",8` through the hook right after
   the hook's own `LOAD` of `MAISEYLOAD/HOOK` declines (reason 10, the disk ID) to the ROM's LOAD, bytes exact;
-  4 runs of 4, `tests.test_release_vice` with `BREADBIN_CI_JIFFY_PARTS=both` or `kernel`. The same `LOAD` as the
+  5 runs of 5, `tests.test_release_vice` with `BREADBIN_CI_JIFFY_PARTS=both` or `kernel`. The same `LOAD` as the
   first one through the hook is fast, and another file (`MANXLOAD/TCM`) after it is fast. For the hook's owner.
 - Any hooked ILOAD (a cartridge, a wedge) is handed over as faster, not measured.
 - The README's credits say `fastboot1541` is in the standalone LD only; it is now in the release disk's first
