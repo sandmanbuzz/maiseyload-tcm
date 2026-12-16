@@ -168,8 +168,11 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
 - The XOR is 8 bits: a disk rewritten with other data on the same chain and length passes it about once in
   256 and installs garbage. A copy that moves the files (any file copier) fails on the chain first.
 - JiffyDOS both: the stage is about 1.95 s slower than today's disk, and the plain hook only 0.55 s faster
-  than the stage (interleave 13 is not JiffyDOS's), not the 2 s the owner's decision assumed. Not changed:
-  the owner's call.
+  than the stage (interleave 13 is not JiffyDOS's), not the 2 s the owner's decision assumed. A second hook
+  copy at interleave 7 would give JiffyDOS both 4.7 s (IL probe, 6c170ab). **Owner, 2026-12-16: ship as is.**
+  No second hook: JiffyDOS users get the lesser benefit from their own setup this one last time; it keeps a
+  special case off the disk that the stock user, who needs the loader, does not care about, and the user who
+  only wants it waits about two seconds more.
 - The hook (not the stage): with the JiffyDOS KERNAL, a `LOAD"MAISEYLOAD/TCM",8` through the hook right after
   the hook's own `LOAD` of `MAISEYLOAD/HOOK` declines (reason 10, the disk ID) to the ROM's LOAD, bytes exact;
   5 runs of 5, `tests.test_release_vice` with `BREADBIN_CI_JIFFY_PARTS=both` or `kernel`. The same `LOAD` as the
