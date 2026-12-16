@@ -753,13 +753,6 @@ rmain:  lda #0
         ldx #1
         jsr newtrk
 rd1:    jsr wcs                 ; the directory: 18/1 alone first, then every sector not yet read
-.ifdef HOOK
-        lda idk                 ; and 18/0 (the BAM: the disk's ID, hdir) until it is in
-        bne rd1a
-        stx smap                ; (X 0)
-        inc wcnt
-rd1a:
-.endif
         ldx #1
 rd2:    lda us,x
         bne rd3
@@ -787,7 +780,7 @@ rdf:    lda #6                  ; not found, not a closed PRG, a broken director
 .ifdef HOOK
         ldx idk
         bne rd9
-rid:    lda #10                 ; the disk's ID: 18/0 never read, or not the headers' (hdir, idck)
+rid:    lda #10                 ; the disk's ID: no directory block read, or headers that disagree (idck)
 rd9:
 .endif
         jmp fback
@@ -843,72 +836,50 @@ r8:     lda #8                  ; the chain is broken (a loop, a link off the di
         jmp fback
 
 .ifdef HOOK
-; hdir: a directory record (HOOK: no I0, no M-R; fast2.md lane G). The disk's ID comes in the same command
-; as the first directory block: 18/0, decoded and its XOR checked, must link to 18/1; its header gives
-; the ID (hk ^ 0 ^ 18): idx, idk 1. Not a BAM: idk $80 (idck falls back). The BAM's $A2/$A3 is not read.
-; Any other sector: its header's checksum kept (dhk), checked by idck once idx is known; then dacc.
+; hdir: a directory record (HOOK: no I0, no M-R; fast2.md lane G): its header's checksum kept (dhk), then dacc.
+; The disk's ID comes from the disk on every LOAD, from the header of the first directory block read (18/1,
+; which the first command asks alone): idck takes it after the command. Never from the BAM's $A2/$A3 (a
+; cracked or edited disk's is not its headers'), and 18/0 is not read at all: it lies next to 18/1, a block
+; send is longer than the gap between two sectors, so the pair cost a revolution more on every LOAD. That the
+; head is on track 18 is the drive's to say: srv5 decodes every header's track and takes no block of another.
 hdir:   lda s
-        bne hd5
-        lda idk
-        bne hdr
-        lda smap
-        cmp #$ff
-        beq hdr
-        ldy #0
-        sty xs
-hd1:    ldx BLK,y
-        lda U2,x
-        sta BLK,y
-        eor xs
-        sta xs
-        iny
-        bne hd1
-        xck hdr
-        lda BLK
-        cmp #18
-        bne hd8
-        lda BLK + 1
-        cmp #1
-        bne hd8
-        lda hkw                 ; the disk's ID from 18/0's own header, never the BAM's $A2/$A3: a cracked
-        eor trk                 ; or edited disk's BAM ID (blanked, or another) is not its headers'
-.ifdef BADID
-        eor #1                  ; lab: an ID that is not the other headers' (a mixed-ID track 18)
-.endif
-        sta idx
-        inc idk
-        jmp aex
-hd8:    lda #$80
-        sta idk
-hdr:    jmp arj
-hd5:    cmp #19
+        cmp #19
         bcs hdr
         tax
         lda hkw
         sta dhk,x
         jmp dacc
+hdr:    jmp arj
 
-; idck: after each directory command. No ID yet: no block read counts (us cleared, read again with 18/0).
-; Else every block read must have had the header s ^ 18 ^ idx. Carry set: fall back (idk $80, or a header
-; that is not the disk's).
-idck:   lda idk
-        bmi qicf
-        bne qic1
-        ldx #18
-qic0:    sta us,x
+; idck: after each directory command. No ID yet: from the first block this command read (dacc: wanted, its
+; XOR good), idx = hk ^ s ^ 18, idk 1. Then every block read must have had the header s ^ 18 ^ idx. Carry
+; set: fall back (a header that is not the disk's: rst 10).
+idck:   ldx #18
+        lda idk
+        bne qic2
+qic0:   lda us,x
+        bne qic4
         dex
         bne qic0
-        clc
+        clc                     ; nothing read yet
         rts
-qic1:    ldx #18
-qic2:    lda us,x
+qic4:   txa
+        eor trk
+        eor dhk,x
+.ifdef BADID
+        eor #1                  ; lab: an ID that is not the headers' (a mixed-ID track 18)
+.endif
+        sta idx
+        inc idk
+        ldx #18
+qic2:   lda us,x
         beq qic3
         txa
         eor trk
         eor idx
         cmp dhk,x
         bne qicf
-qic3:    dex
+qic3:   dex
         bne qic2
         clc
         rts
@@ -1901,7 +1872,7 @@ sdd02:  .byte 0
 hid:    .res 6
 idx:    .byte 0
 .ifdef HOOK
-idk:    .byte 0                 ; 0 the ID not known yet, 1 known (idx), $80 18/0 not a BAM
+idk:    .byte 0                 ; 0 the ID not known yet, 1 known (idx)
 dhk:    .res 19                 ; the directory's header checksums (hdir, idck)
 .endif
 trk:    .byte 0
@@ -1983,8 +1954,11 @@ l1:     .res 21
 .ifdef HOOK
         .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
 .ifndef H81
-        .res 4                  ; hdir's -12 (c6fa70f) given back, less fb0's and r4's +8: qstub where 86b1f17
-                                ; had it (hookcold.s)
+.ifdef BST                      ; free: hdir's and rd1's 18/0 code gone (-74; -71 without BST's longer xck),
+        .res 78                 ; fb0's and r4's +8, c6fa70f's -12: qstub where 86b1f17 had it (hookcold.s),
+.else                           ; in both builds
+        .res 75
+.endif
 .endif
 .endif
         .include "ldres.inc"    ; ldtool.py: perm, qframe and qstub (QUIT: quit5.s), pat (the name, $A0 padded)

@@ -1,6 +1,6 @@
 """A disk whose BAM ID ($A2/$A3 of 18/0) is not its headers' (owner, 2026-12-16: a cracked game's blanked
-ID, a BAM edited by hand) loads fast after a disk change: the hook takes the disk's ID from 18/0's own
-header, never from the BAM. A D64 cannot say this (VICE and the Ultimate build every header from the BAM's
+ID, a BAM edited by hand) loads fast after a disk change: the hook takes the disk's ID from the header of
+the first directory block it reads (18/1), never from the BAM (18/0 is not read). A D64 cannot say this (VICE and the Ultimate build every header from the BAM's
 ID), so the disks are G64s with headers "G7" and a BAM ID of $A0 $A0, then "XY".
 
     tools/ci/run.sh test-only T="tests.test_diskid_vice"
