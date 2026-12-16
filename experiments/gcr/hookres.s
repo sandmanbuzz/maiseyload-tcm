@@ -90,10 +90,9 @@ hm5:    lda pat                 ; hst bit 7 clear: "*" (or "*X", ":*", "0:*"): t
         ror hst
         bit hmd
         bmi hm6
-        eor #'*'
-        cmp #'$'
+        cmp #'$' ^ '*'          ; (A pat's first byte ^ '*')
         beq hpv
-        cmp #'@'
+        cmp #'@' ^ '*'
         beq hpv
 hm6:
 .ifdef RES
@@ -114,7 +113,7 @@ hm6b:
 .ifdef RES
         jsr hdef
 .endif
-        jsr h7e
+        jsr h7t                 ; (drive 8 not known to be a 1541 here)
         lda #11
         sta rst
         jmp hpv
@@ -470,14 +469,14 @@ hty:    ldx #cmt - ctab
         bne hty1
         lda hid
 .ifdef H81
-        cmp #'8'                ; the 1581's ROM: '8' at $A6E9
+        eor #'8'                ; the 1581's ROM: '8' at $A6E9
 .else
-        cmp #'4'
+        eor #'4'
 .endif
-        clc                     ; (not the flags the cmp set)
-        beq hty2                ; C clear: a 1541
+        cmp #1                  ; C clear: a 1541
+        rts
 hty1:   sec
-hty2:   rts
+        rts
 .ifdef H81
 ; h81m: the 1581 LOAD (srv81.s op 3: the drive reads the directory and the chain itself and sends every block).
 ; srv81's image (S81C 32-byte pieces of code for $0300, then LO and HI for $0900, $0A00) by M-W from S81B (under
@@ -686,12 +685,18 @@ unl:    kcall UNLSN
         rts
 ; h7e: a "*" LOAD the ROM takes: M-W $7E 0 first, so the DOS searches the directory (the first match), not
 ; the last file's track and sector ($7E, $026F; set by any ROM LOAD, cleared only by the drive's reset)
+.ifdef H81
+h7t:
+h7e:    rts                     ; (the 1581 build: no M-W to a 1581)
+.else
+h7t:    jsr hty                 ; (not a 1541: its $7E is not the DOS's last file)
+        bcs ktk1
 h7e:    bit hst
-        bmi h7e9
+        bmi ktk1
         ldx #c7e - ctab
         ldy #7
         jmp kcmd
-h7e9:   rts
+.endif
 ctab:
 ci0:    .byte "I0"
 c7e:    .byte "M-W", $7e, $00, $01, $00
