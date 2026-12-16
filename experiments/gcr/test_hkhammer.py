@@ -17,7 +17,8 @@ class Drean(HkBoot):
     HZ = 1023440.0
     ONLY_NEW = True
     PLAIN = False
-    N = int(os.environ.get("HKH_RELOADS", "30"))
+    DECLINE = True          # hookins.s declines PAL-N: the ROM's LOADs, exact (a few prove it)
+    N = int(os.environ.get("HKH_RELOADS", "5"))
 
     def reload(self, m, t, p, L, prg, staged):
         bad = []
@@ -58,10 +59,17 @@ class Drean(HkBoot):
 class Pal(Drean):
     EXTRA = RAM
     HZ = 985248.0
+    DECLINE = False
+    N = int(os.environ.get("HKH_RELOADS", "30"))
 
 
-class Ntsc(Drean):
+class Ntsc(Pal):
     EXTRA = RAM + ("-ntsc",)
+    HZ = 1022727.0
+
+
+class OldNtsc(Pal):
+    EXTRA = RAM + ("-model", "ntsc", "-VICIImodel", "6567r56a")   # as test_hkboot.HkBootOldNtsc
     HZ = 1022727.0
 
 
