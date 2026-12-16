@@ -94,6 +94,7 @@ is4:    lda s2src,x
         jsr clock
         lda is01
         sta $01
+        bcs pn                  ; PAL-N: ILOAD and ISAVE stay the ROM's (clock)
         lda io
         sta orig
         lda io + 1
@@ -110,7 +111,15 @@ is4:    lda s2src,x
         sta $0332
         lda #>shook
         sta $0333
-        cli
+.ifndef TEST
+        ldx #0                  ; the banner (owner, 2026-12-16), only when installed
+ibn:    lda ban,x
+        jsr $ffd2
+        inx
+        cpx #BANN
+        bne ibn
+.endif
+pn:     cli
 .ifdef TEST
         jmp drv
 .else
@@ -119,6 +128,9 @@ is4:    lda s2src,x
 is01:   .byte 0
 io:     .word 0
 iso:    .word 0
+ban:    .byte "IN MEMORY OF: MOUSE, PENDING, KITTEN", $0d
+        .byte "MAISEYLOAD / TCM", $0d
+BANN    = * - ban
 icp:    ldy #0                  ; X pages from (src) to (zp)
 ic1:    lda (src),y
         sta (zp),y
@@ -132,6 +144,9 @@ ic1:    lda (src),y
 
 ; clock: as ld.s's (cycles a frame on CIA 2 from raster line 48 to 48): PAL takes RG 14, else h4's four
 ; receive reads are patched to RG 15 (in the resident copy). CIA 2's timer A is left stopped, its ICR as found.
+; C set: PAL-N (Drean, $4F38), unsupported: RG 15 misloaded there silently (two reads at a 32-pass segment's
+; end, one mask, the XOR cancels; test_hkhammer.Drean), RG 14 was never tried, so the hook is not installed
+; and the ROM loads and saves. Also what a frame mis-measured as two lands on. C clear otherwise.
 clock:  sei
 c1:     lda $d012
         cmp #$30
@@ -162,10 +177,10 @@ c3:     lda $d012
         cmp #$4b
         bcc ntsc
         cmp #$4e
-        bcs ntsc
+        bcs nt3
         lda #0
         sta rg15
-        rts
+nt3:    rts
 ntsc:   lda rg15
         bne nt2                 ; patched already (a second install over the same copy cannot happen: the
         inc rg15                ; copy above is fresh, but keep the patch idempotent)
@@ -188,7 +203,7 @@ nt1:    ldy rgo,x
         sta rgb + 2,y
         dex
         bpl nt1
-nt2:    rts
+nt2:    rts                     ; C clear (bcc ntsc)
 rgb     = rg1
 .ifdef BST
 rgo:    .byte rg1 - rgb, rg2 - rgb, rg3 - rgb, rg4 - rgb, rg5 - rgb

@@ -2772,11 +2772,14 @@ class Hook(unittest.TestCase):
     byte-exact inside [load, end), the fill outside it, $0800-$1FFF, RAM $FFFA-$FFFF, the jiffy clock after
     it, and prints the times (CIA 2's cycles; the hook's snaps: tk the I0, M-W and M-E; tb srv5 in a session;
     td the directory; tr every block; tq QUIT and the DOS back)."""
+    PARK = 0                        # $22 after QUIT: the RES build's hand leaves 0 (the next I0 reads a header)
     EXTRA = ()
     RG15 = 0
     K = 10
     DEC = 1
     BENCH = True            # blog's log at $FF00 (cmdlog)
+    FILE_MAX = 7.0          # s for DTB's file phase (blanked; 7.55 s screen on)
+    FILE_MIN = 0.0          # (HookOn: above the blanked time, so the bad lines were there: the screen stayed on)
     VEC = bytes([0x11, 0x22, 0x33, 0x44, 0x55, 0x66])
 
     def setUp(self):
@@ -2937,7 +2940,8 @@ class Hook(unittest.TestCase):
                 self.cmdlog(v, L, what)
                 self.assertEqual(rec["nrej"], 0, what + ": no block rejected")
                 tf = (rec["t"][3] - rec["t"][2]) / self.hz()
-                self.assertLess(tf, 7.0, what + ": the file in %.3f s: not blanked (7.55 s screen on)" % tf)
+                self.assertLess(tf, self.FILE_MAX, what + ": the file in %.3f s: not blanked (7.55 s screen on)" % tf)
+                self.assertGreater(tf, self.FILE_MIN, what + ": the file in %.3f s: blanked (6.55 s)" % tf)
                 tq = (rec["t"][4] - rec["t"][3]) / self.hz()
                 self.assertLess(tq, 0.5, what + ": QUIT %.3f s: quit5's guard refused the stock ROM" % tq)
             fast, ftod = rec["cycles"], rec["tod"]
@@ -2971,7 +2975,7 @@ class Hook(unittest.TestCase):
             self.cmdlog(v, L, "vic")
             self.assertEqual(rec["nrej"], 0, "no block rejected (a rescued track-last one costs a command)")
             tf = (rec["t"][3] - rec["t"][2]) / self.hz()
-            self.assertLess(tf, 7.0, "the file in %.3f s: sprite DMA in the load" % tf)
+            self.assertLess(tf, self.FILE_MAX, "the file in %.3f s: sprite DMA in the load" % tf)
         finally:
             v.close()
 
@@ -3052,7 +3056,7 @@ class Hook(unittest.TestCase):
         return int(m.group(1), 16)
 
     def test_stale(self):
-        """$22 wrong between LOADs (poked into drive 8: the parked track +1, -1, +2, -2, then 0): each LOAD
+        """$22 wrong between LOADs (hand leaves it 0; poked into drive 8: track 9 +1, -1, +2, -2, then 0): each LOAD
         byte-exact, by the fast path or a fallback (the head off: 18/0's check, reason 10), and the next LOAD
         with $22 left alone takes the fast path again."""
         v, r, prg = self.start("stale" + ("15" if self.RG15 else ""))
@@ -3065,7 +3069,8 @@ class Hook(unittest.TestCase):
             park = self.dmem(v, 0x22)
             print("hook stale: $22 %d after QUIT, the file's last track %d" % (park, r["chain"][-1][0]),
                   file=sys.stderr)
-            self.assertTrue(0 < park <= 17, "quit5's park: $22 %d" % park)
+            self.assertEqual(park, self.PARK, "QUIT's park: $22 %d, not %d" % (park, self.PARK))
+            park = 9                                    # where the head sits (zone 1)
             for d in (1, -1, 2, -2, None):
                 t = 0 if d is None else park + d
                 what = "stale $22 %d" % t
@@ -3383,11 +3388,11 @@ class HookRes(Hook):
     def load(self, v, L, prg, what, edv=0):
         self.poke(v, L["rst"], b"\xee")
         rec = self.step(v, L, edv=edv)
-        rec["hrs"] = self.peek(v, L["hrs"])[0]
+        rec["hrs"] = self.peek(v, L["hrs"])[0] if "hrs" in L else None   # RES only (HookSaveOn: non-RES)
         self.assertEqual(rec["rst"], 0, what + ": the fast path (reason %d; %s)" % (rec["rst"], rec))
         self.check_dtb(v, prg, rec, what, err=((b"00",) if edv else (b"\x00\x00",)))
         tq = (rec["t"][4] - rec["t"][3]) / self.hz()
-        print("hookres %s: resident %d, %.3f s, tk %.3f s, the end (probe or QUIT) %.3f s" % (
+        print("hookres %s: resident %s, %.3f s, tk %.3f s, the end (probe or QUIT) %.3f s" % (
             what, rec["hrs"], rec["cycles"] / self.hz(), rec["t"][0] / self.hz(), tq), file=sys.stderr)
         rec["tq"] = tq
         return rec
@@ -4180,6 +4185,23 @@ class HookSaveTrace(HookSave):
             v.close()
 
 
+class HookOn(Hook):
+    """The screen-on build (ldtool scron: SCRON, non-RES, ATN-paced send): the screen and the sprites stay on
+    through the LOAD, every byte still right. fast2.md, "A screen-on build", design A: about 7.55 s of file."""
+    PARK = 9                       # non-RES: srv5's QUIT parks on track 9, $22 kept (hand's 0 is RES only)
+    FILE_MAX, FILE_MIN = 8.0, 7.0  # 7.38 s here (6.55 s blanked)
+
+    def image(self, tag, prg, **kw):
+        return Hook.image(self, tag, prg, scron=True, **kw)
+
+
+class HookSaveOn(HookSave):
+    """The screen-on build's SAVE (SCRON): blanked still, as the RES build's (sv.s's send lost its raster guard
+    in 5b17dd3; screen on, it fell back to the ROM's SAVE at 1 byte); the LOAD alone keeps the screen on."""
+    def image(self, tag, prg, **kw):
+        return Hook.image(self, tag, prg, scron=True, **kw)
+
+
 class HookResDump(HookRes):
     """Reference: a normal hook LOAD (QUIT and the DOS's full reset), the error channel read, then the drive's RAM."""
     def image(self, tag, prg, **kw):
@@ -4395,3 +4417,4 @@ class HookNtsc(Hook):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -90,9 +90,10 @@ class Disk:
                 t, s = (t + 1, s) if t < 35 else (DIRT - 1, 0)
         raise OSError("disk full")
 
-    def add(self, name, data, k=10, at=None, dec=1):
+    def add(self, name, data, k=10, at=None, dec=1, ftype=0x82):
         """Write a file (data: the PRG's bytes, load address included); at: the first T/S instead of the
-        DOS's choice (the rest still the DOS's). Returns the chain [(t, s)]."""
+        DOS's choice (the rest still the DOS's); ftype: the entry's type byte ($82 PRG, $81 SEQ). Returns the
+        chain [(t, s)]."""
         n = max(1, (len(data) + 253) // 254)
         chain, t, s = [], None, None
         for i in range(n):
@@ -113,7 +114,7 @@ class Disk:
                 self.img[o:o + 2] = bytes([0, len(part) + 1])
             self.img[o + 2:o + 2 + len(part)] = part
         e = bytearray(32)
-        e[2] = 0x82
+        e[2] = ftype
         e[3:5] = bytes(chain[0])
         e[5:21] = name.ljust(16, b"\xa0")
         e[30:32] = bytes([n & 255, n >> 8])
@@ -183,9 +184,20 @@ def validate(img):
             if not ent[2] & 0x80:
                 continue
             who, n, ft, fs = ent[5:21].rstrip(b"\xa0").decode("latin-1"), 0, ent[3], ent[4]
-            while ft and take(ft, fs, who):
+            if ent[2] & 7 == 0:         # a DEL as reldisk writes it (directory art, its chain a directory block
+                                        # already walked): V follows it too, and shared blocks are no error to V.
+                                        # A DEL the DOS made (with blocks of its own) is reported here, wrongly
+                if (ft, fs) not in used:
+                    bad.append("%s: a DEL's chain at %d/%d, not in the directory (V: 66 if off the disk)" % (
+                        who, ft, fs))
+                continue
+            while True:                 # V follows every closed entry's chain from its first block, track 0 too
+                if not take(ft, fs, who):
+                    break
                 n += 1
                 ft, fs = img[offset(ft, fs)], img[offset(ft, fs) + 1]
+                if not ft:
+                    break
             if n != ent[30] + 256 * ent[31]:
                 bad.append("%s: %d blocks, the entry says %d" % (who, n, ent[30] + 256 * ent[31]))
         t, s = blk[0], blk[1]

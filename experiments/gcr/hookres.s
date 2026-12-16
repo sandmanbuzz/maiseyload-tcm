@@ -48,35 +48,51 @@ hm1:    dex
 hpv:    ldx hmd                 ; V: the original ILOAD or ISAVE (X the mode)
         bit hv
         rts
-hm2:    ldy #0                  ; the name into pat ($A0 after it): no drive, no type or mode (':' ','), no
-hm3:    kcall gnm                ; directory ('$'), no '@', no "*" alone (the DOS's last file). A SAVE may
-        cmp #','                ; name a drive and replace ("@0:", "0:": its OPEN's to read; sv.s checks for
-        beq hpv                 ; wildcards), not a type or mode
+hm2:    ldx #15                 ; the name into pat ($A0 after it): no type or mode (','), no drive but 0 (a
+        lda #$a0                ; LOAD's ":" or "0:" dropped), no directory ('$'), no '@'. A SAVE may name a
+hm2a:   sta pat,x               ; drive and replace ("@0:", "0:": its OPEN's to read; sv.s checks for
+        dex                     ; wildcards), not a type or mode
+        bpl hm2a
+        lda #<pat
+        sta hm3s + 1
+        ldy #0
+hm3:    kcall gnm
+        cmp #','
+        beq hpv
         bit hmd
         bmi hm3s
         cmp #':'
-        beq hpv
+.ifdef H81
+        beq hpv                 ; (k81k sends $b7 bytes of pat)
+.else
+        bne hm3s
+        tya
+        beq hm3d                ; ":"
+        cpy #1                  ; "0:" (pat '0'; "::" leaves pat's $A0 there)
+        bne hpv
+        lda pat
+        cmp #'0'
+        bne hpv
+        tya
+hm3d:   eor #$ff                ; hm3s's base pat - Y - 1 (C set: the cmp's), the next byte to pat
+        adc #<(pat - 1)
+        sta hm3s + 1
+        bne hm3t
+.assert <pat >= 3 && >(pat - 2) = >pat, error, "hook: hm3s's base"
+.endif
 hm3s:   sta pat,y
-        iny
+hm3t:   iny
         cpy $b7
         bne hm3
-        lda #$a0
-hm4:    cpy #16
-        beq hm5
-        sta pat,y
-        iny
-        bne hm4
-hm5:    bit hmd
+hm5:    lda pat                 ; hst bit 7 clear: "*" (or "*X", ":*", "0:*"): the first match, as after the
+        eor #'*'                ; drive's reset, never the DOS's last file (owner, 2026-12-16); its ROM LOAD
+        cmp #1                  ; the same (h7e)
+        ror hst
+        bit hmd
         bmi hm6
-        lda pat
-        cmp #'$'
+        cmp #'$' ^ '*'          ; (A pat's first byte ^ '*')
         beq hpv
-        cmp #'@'
-        beq hpv
-        cmp #'*'
-        bne hm6
-        lda pat + 1
-        cmp #$a0
+        cmp #'@' ^ '*'
         beq hpv
 hm6:
 .ifdef RES
@@ -97,9 +113,10 @@ hm6b:
 .ifdef RES
         jsr hdef
 .endif
+        jsr h7t                 ; (drive 8 not known to be a 1541 here)
         lda #11
         sta rst
-        bne hpv
+        jmp hpv
 hm9:
 .ifdef RES
         lda hrs                 ; srv5 resident: drive 8 is a 1541 (it ran srv5)
@@ -111,8 +128,7 @@ hm9:
 .endif
         jsr hty                 ; not a 1541 (a 1581 would run boot.s as 6502 code from its buffer RAM): the
         bcc hm9z                ; original ILOAD or ISAVE, rst 12
-hm9n:
-        lda #12
+hm9n:   lda #12
         sta rst
         jmp hpv
 hm9z:   lda $d015               ; ours from here: the screen and the sprites off for the LOAD or SAVE (no bad
@@ -122,10 +138,15 @@ hm9z:   lda $d015               ; ours from here: the screen and the sprites off
         lda $d011               ; back. KERNAL loader only: not approved for breadbin's own kernel
         and #$7f
         sta hd11
+.ifdef SCRON                    ; the screen-on build (no BST: the ATN-paced send, which bad lines only slow)
+        bit hmd                 ; but a SAVE blanked still: sv.s's send has no raster guard (5b17dd3)
+        bpl hm9s
+.endif
         and #$6f
         sta $d011
         lda #0
         sta $d015
+hm9s:
         lda $b9                 ; the state that is put back on every way out
         sta hsa
         lda $02
@@ -389,6 +410,7 @@ kboot:  lda #0
         bne kf0
         cmp hid + 1
         beq kb0
+kbf:
 kf0:    lda $90
         sta kst + 1
         sec
@@ -432,10 +454,6 @@ kb4:    ldy bo
         bne kbf
         clc
         rts
-kbf:    lda $90
-        sta kst + 1
-        sec
-        rts
 ; hty: M-R $E5C6, 1 (the DOS ROM's version digit: '4' on the 1541 family, hardware-notes busscan). C set: drive 8
 ; is not a 1541, or did not answer
 hty:    ldx #cmt - ctab
@@ -451,14 +469,14 @@ hty:    ldx #cmt - ctab
         bne hty1
         lda hid
 .ifdef H81
-        cmp #'8'                ; the 1581's ROM: '8' at $A6E9
+        eor #'8'                ; the 1581's ROM: '8' at $A6E9
 .else
-        cmp #'4'
+        eor #'4'
 .endif
-        clc                     ; (not the flags the cmp set)
-        beq hty2                ; C clear: a 1541
+        cmp #1                  ; C clear: a 1541
+        rts
 hty1:   sec
-hty2:   rts
+        rts
 .ifdef H81
 ; h81m: the 1581 LOAD (srv81.s op 3: the drive reads the directory and the chain itself and sends every block).
 ; srv81's image (S81C 32-byte pieces of code for $0300, then LO and HI for $0900, $0A00) by M-W from S81B (under
@@ -665,38 +683,20 @@ cio:    kcall CIOUT
         rts
 unl:    kcall UNLSN
         rts
-ctab:
-ci0:    .byte "I0"
-cmr:    .byte "M-R", $22, $00, 1
-cmw:    .byte "M-W", $00, $05, $00
-cme:    .byte "M-E", $00, $05
+; h7e: a "*" LOAD the ROM takes: M-W $7E 0 first, so the DOS searches the directory (the first match), not
+; the last file's track and sector ($7E, $026F; set by any ROM LOAD, cleared only by the drive's reset)
 .ifdef H81
-cmt:    .byte "M-R", $e9, $a6, 1
+h7t:
+h7e:    rts                     ; (the 1581 build: no M-W to a 1581)
 .else
-cmt:    .byte "M-R", $c6, $e5, 1
+h7t:    jsr hty                 ; (not a 1541: its $7E is not the DOS's last file)
+        bcs ktk1
+h7e:    bit hst
+        bmi ktk1
+        ldx #c7e - ctab
+        ldy #7
+        jmp kcmd
 .endif
-bo:     .byte 0, 0
-bn:     .byte 0, 0
-kst:    .byte 0, 0
-
-; hstop (cmd's): RUN/STOP between commands, read from the keyboard (IRQs are off): QUIT, the state back,
-; the DOS back, and BREAK as the ROM's ILOAD answers it (C set, A 0; the keyboard buffer emptied)
-hstop:  lda $dc01
-        bpl hst1
-        rts
-hst1:    ldx hsp
-        txs
-        lda #9                  ; rst 9: RUN/STOP
-        sta rst
-        jsr quit
-        jsr hrest
-        jsr dwait
-        lda #0
-        sta $c6
-        lda #0
-        sec
-        clv
-        jmp hout
 
 ; rok: every block in: the end, QUIT, the state back, the DOS back, LOADING, and the ROM's answer
 rok:    ldx #4
@@ -765,7 +765,8 @@ hfb1:    jsr hrest
         sec
         clv
         jmp hout
-hpass:  lda hsa                 ; the original ILOAD reads the secondary address again
+hpass:  jsr h7e
+        lda hsa                 ; the original ILOAD reads the secondary address again
         sta $b9
         lda #0
         sta $90
@@ -796,31 +797,6 @@ ho2:    lda hvec,x
         ldy bn
         pla
         plp
-        rts
-
-; hrest: the KERNAL's state back: CIA 1 timer A (the jiffy IRQ; h4 ran both timers from $FFFF) from the latch
-; IOINIT sets and the control registers as they were (force load), the bus port, IRQs still off
-hrest:  sei
-        lda $02a6
-        beq hr1
-        lda #$25                ; PAL: $4025
-        ldx #$40
-        bne hr2
-hr1:    lda #$95                ; NTSC: $4295
-        ldx #$42
-hr2:    sta $dc04
-        stx $dc05
-        lda hcra
-        ora #$10
-        sta $dc0e
-        lda hcrb
-        and #$ef
-        sta $dc0f
-        lda $dc0d
-        lda sdd00
-        sta $dd00
-        lda sdd02
-        sta $dd02
         rts
 
 .ifdef RES
@@ -860,9 +836,11 @@ hdef:   ldx #8
 hpr0:   .byte 0
 hrs:    .byte 0                 ; 1: this LOAD found srv5 resident (no upload)
 .endif
-.ifdef H81
+.ifndef RES
+.if .defined(H81) .or .defined(TEST) ; H81, or a non-RES TEST build (SCRON): hookdrv.s's probe
 hprb:   clc                     ; (the test driver's probe: no srv5 here)
         rts
+.endif
 .endif
 hrti:
 .ifdef BST                      ; RESTORE in a LOAD: h4's burst cannot wait for it, and it pushes into the block
@@ -875,14 +853,6 @@ hrti:
 .ifdef BST
 nmf:    .byte 0
 .endif
-hvx:    .word hrti, $fce2, hrti ; NMI, (reset: the ROM's), IRQ
-hv:     .byte $40
-hsp:    .byte 0
-hsa:    .byte 0
-hz:     .res 5
-hcra:   .byte 0
-hcrb:   .byte 0
-hmd:    .byte 0                 ; 0 a load, $80 a save (the stub's X)
-hd11:   .byte 0
-hd15:   .byte 0
-hvec:   .res 6
+.ifndef HDATP                   ; the data (hookdat.s): in h4's page-align pad when it fits
+        .include "hookdat.s"
+.endif
