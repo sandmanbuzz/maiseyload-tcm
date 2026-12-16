@@ -1973,6 +1973,9 @@ l1:     .res 21
 .endif
 .ifdef HOOK
         .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
+.ifndef H81
+        .res 12                 ; hdir's -12 (c6fa70f) given back: qstub where 86b1f17 had it (hookcold.s)
+.endif
 .endif
         .include "ldres.inc"    ; ldtool.py: perm, qframe and qstub (QUIT: quit5.s), pat (the name, $A0 padded)
 .ifdef HOOK
