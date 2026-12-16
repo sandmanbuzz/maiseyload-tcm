@@ -477,8 +477,16 @@ full:
         lda #1                  ; bump: the DOS sets its current track (the job code of E1)
         ldx #$c0
         jsr job
-        ldx #1
+        ldx #18                 ; track 18 first, then 1-17 and 19-35: 17 and 19 phase their sector 0 against 18's
 tk:     stx trk
+        lda #0                  ; the drive's phase byte: the stepper direction to 18, or 0
+        cpx #17
+        bne tp1
+        lda #1
+tp1:    cpx #19
+        bne tp2
+        lda #$ff
+tp2:    sta phs
         clc
         ldx prow
         ldy pcol
@@ -501,8 +509,27 @@ tk1:    jsr STOP
         jmp stopd
 tk2:
         ldx trk
+        cpx #18
+        bne tn1
+        lda #0                  ; 18/0's header, as the drive built it, kept at $06d8 for the phase
+        sta maddr
+        lda #6
+        sta maddr+1
+        jsr mr
+        lda #$d8
+        sta maddr
+        lda #<rbuf
+        sta ptr2
+        lda #>rbuf
+        sta ptr2+1
+        lda #5
+        jsr mw
+        ldx #0
+tn1:    inx
+        cpx #18
+        bne tn2
         inx
-        cpx #36
+tn2:    cpx #36
         bcc tk
 ; the DOS's own ID, then the quick N0: for BAM and directory
         lda #$12
@@ -671,14 +698,17 @@ up5:    lda rem
 
 job:    sta jt                  ; a = track, x = job code; returns the DOS status in a (1 = ok)
         stx jc
-        lda #0                  ; sector: $ff for the formatter, which echoes its track over it
+        lda #0                  ; sector: the phase byte for the formatter, which echoes its track over it
         cpx #$e0
         bne jq
-        lda #$ff
+        lda phs
 jq:     sta jt+1
         jsr post
         lda #64                 ; no bus traffic while the job runs inside the drive's IRQ
-        jsr wj
+        ldx jt+1                ; a phased track (17, 19) runs about 0.3 s longer: 1.7 s
+        beq jw0
+        lda #100
+jw0:    jsr wj
         ldy #200
 jp1:    sty jw
         lda #0
@@ -829,18 +859,49 @@ pu1:    lda (ptr),y
         bne pu1
 pu2:    rts
 
-ask:    jsr puts                ; prompt, then one line of input into buf, its length in blen
-        ldy #0
-as1:    jsr CHRIN
+ask:    jsr puts                ; prompt, then one line of input into buf, its length in blen. Our own editor, not
+        ldy #0                  ; CHRIN's screen editor: only printable keys, DEL and RETURN, so HOME, CLR and the
+as0:    sty blen                ; cursor keys cannot move the input off its line
+        lda #0
+        sta $cc                 ; the cursor blinks while we wait
+as1:    jsr GETIN
+        beq as1
+        ldx #1
+        stx $cc                 ; no more blinking; put back the character under the cursor if it shows reversed
+        ldx $cf
+        beq as3
+        pha
+        lda #0
+        sta $cf
+        ldy $d3
+        lda $ce
+        sta ($d1),y
+        lda $0287
+        sta ($f3),y
+        pla
+as3:    ldy blen
         cmp #13
         beq as2
-        cpy #16
-        bcs as1
+        cmp #$14                ; DEL
+        bne as4
+        tya
+        beq as0
+        dey
+        lda #$14
+        bne as5
+as4:    cpy #16
+        bcs as0
+        cmp #$22                ; no quote: it would put the editor in quote mode
+        beq as0
+        cmp #$20
+        bcc as0
+        cmp #$60
+        bcs as0
         sta buf,y
         iny
-        bne as1
-as2:    sty blen
-        lda #13
+as5:    jsr CHROUT
+        jmp as0
+as2:    lda #13
         jmp CHROUT
 
 hex:    pha                     ; a as two hex digits and a space
@@ -934,6 +995,7 @@ hd1:    .byte $28, 3, $44, 0
 hd2:    .byte $28, 2, $44, $bb
 zero:   .res 32
 retry:  .byte 0
+phs:    .byte 0
 rbuf:   .res 8
 name:   .res 16
 buf:    .res 48

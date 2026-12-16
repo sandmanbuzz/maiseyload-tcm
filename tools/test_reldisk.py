@@ -96,7 +96,7 @@ class RelDisk(unittest.TestCase):
         self.assertNotIn(b"@", t)
         self.assertIn(b"8,174 BYTES A SECOND IN. 3,079 OUT.", t)
         flat = b" ".join(lines)                                   # Krill's notice whole (BSD-3 condition 2)
-        self.assertIn(b"READ LOOP DERIVED FROM LOADER BY KRILL WHICH IS COPYRIGHT 2022 GUNNAR RUTHENBERG, UNDER THE LICENCE BELOW. REDISTRIBUTION AND USE", flat)
+        self.assertIn(b"READ LOOP DERIVED FROM STUDY AND CONSULTATION OF LOADER BY KRILL WHICH IS COPYRIGHT 2022 GUNNAR RUTHENBERG, UNDER THE LICENCE BELOW. REDISTRIBUTION AND USE", flat)
         self.assertIn(b"EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.", flat)
 
     def test_story_refuses(self):

@@ -10,6 +10,7 @@ IEC transfer). DTB's own bytes are wiped before LOAD and compared after it, exce
 there). --no-hook: the baseline. --kernal stock: switches the C64's KERNAL for the run; the drive's ROM is a chip. Takes the ultimate lock, quiets the bus, puts the configuration back.
 Exit: 0 both results and the right bytes; 1 not; 2 refused or the harness failed."""
 import argparse
+import gzip
 import json
 import os
 import signal
@@ -24,6 +25,9 @@ import dtb  # noqa: E402
 import ultimate  # noqa: E402
 
 MODES = {"ntsc": None, "pal": "PAL"}    # None: leave the machine's baseline (NTSC-50)
+# 6510 kHz per mode: the PLL reference / 32, from the firmware's colour timings (software/u64/color_timings.cc);
+# NTSC-50 keeps PAL's 63-cycle lines on a clock 0.065% faster, not NTSC's 1022.727
+KHZ = {"ntsc": 985.891, "pal": 985.248}
 WIPE = (dtb.DATA_START, dtb.DATA_END)
 SEEN = ((dtb.DATA_START, 0xA000), (0xC000, dtb.DATA_END))
 HOOK = bytes([0xA7, 0x02])             # ILOAD at hookcfg.inc's STUB
@@ -124,13 +128,27 @@ def fake_server(no_hook):
     return fake
 
 
+def tip():
+    import subprocess
+    return subprocess.run(["git", "-C", loadkit.ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
 def fast_format(u, a, log, sleep):
     """The fast formatter (tools/hw/fmthw.py's run, ~63 s against ~150 s of DOS N0:), on the physical drive: 10 is the
     clone, renumbered to 8 only afterwards. It resets the machine, so it runs first; the hook goes in after."""
     import fmthw
+    u.reset()
+    sleep(6)
+    line(u, 'load"$",%d' % (10 if a.drive81 else 8), sleep)
+    sleep(8)
+    line(u, "list", sleep)
+    sleep(2)
+    head = [x for x in screen(u).split("\n") if x.strip()]
+    a.header = next((x for x in head if x.startswith("0 ") and '"' in x), " | ".join(head)[:80])    # the line with the disk's name and id, before the format
+    log("directory header before the format: %s" % a.header)
     if not os.path.exists(fmthw.PRG):
         raise loadkit.Refused("build %s first (make -f experiments/fmt/Makefile.fmt ../../build/fmtprg.prg)" % fmthw.PRG)
-    ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait)
+    ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait, disk_name=a.disk_name)
     r = fmthw.one(u, 1, ns, log, sleep)
     log("fast format: %s" % json.dumps(r))
     if not a.dry_run and not (r["done"] and r.get("valid") and r.get("free")):
@@ -168,12 +186,17 @@ def session(u, a, log, sleep):
         log("device 8 ($A6E9, 8 = a 1581): %s" % screen(u).strip().split("\n")[-8:])
         if "dev8:8" not in screen(u).lower().replace(" ", ""):
             raise loadkit.Refused("device 8 is not the 1581 after the renumber")
+    for i in range(a.bump):                 # the DOS's BUMP job ($C0) in job slot 0: the head to the stop
+        line(u, 'open15,8,15:print#15,"m-w"chr$(0)chr$(0)chr$(1)chr$(192):close15', sleep)
+        sleep(3)
+    if a.bump:
+        log("head bumped %d times" % a.bump)
     if not a.fast_format:
         line(u, 'open15,8,15,"n0:dtb run,dr":close15', sleep)
         log("formatting the disk in drive 8, no contact for %d s" % a.format_wait)
         sleep(a.format_wait)
     line(u, 'new', sleep)
-    line(u, '10 open15,8,15:input#15,e,m$,t,s:print"fmt"e;t;s:close15', sleep)
+    line(u, '10 open15,8,15%s:input#15,e,m$,t,s:print"fmt"e;t;s:close15' % (',"i0"' if a.fast_format else ""), sleep)   # I0 clears the 73 power-on message
     line(u, "run", sleep)
     sleep(4)
     text = screen(u).lower()
@@ -199,7 +222,7 @@ def session(u, a, log, sleep):
     w = None
     if a.trace:
         import debugstream
-        w = debugstream.Watch(u, ring=1500000).start()
+        w = debugstream.Watch(u, watch=(0xD020,), ring=1500000).start()   # DTB's border marks its timer window
         w.cold(300)
     try:
         r["load"] = measure(u, "load", a.load_wait, log, sleep)
@@ -208,7 +231,19 @@ def session(u, a, log, sleep):
             ed = w.edges_since(0)
             lo, hi = [float(x) for x in os.environ.get("DTB_EDGES_MS", "0,0").split(",")]
             json.dump(ed[:3000] if not hi else [e for e in ed if lo <= (e[0] - ed[0][0]) / loadtime.MS <= hi], open(os.path.join(os.environ.get("DTB_EDGES_DIR", "."), "edges.json"), "w"))
+            with gzip.open(os.path.join(os.environ.get("DTB_EDGES_DIR", "."), "edges-all.json.gz"), "wt") as f:
+                json.dump({"format": "[word index (one 6510 cycle each), lines (bit4 CLK, bit5 DATA, bit6 ATN; 1 = released), 6510 address]",
+                           "khz": KHZ[a.std], "lost_packets": w.gaps, "border": w.writes(0xD020), "list": ed}, f)
             r["bursts"] = loadtime.bursts(ed, 4.0) if ed else []
+            khz, nb = KHZ[a.std], (r["load"] or {}).get("bytes", 0)
+            r["lost_packets"] = w.gaps          # a lost packet shortens every span below by its words
+            if ed:
+                cyc = ed[-1][0] - ed[0][0]    # first to last IEC edge: includes DTB's own stock bus traffic around the LOAD
+                r["e2e"] = {"cycles": cyc, "ms": round(cyc / khz, 1), "bps": round(nb * khz * 1000 / cyc) if nb and cyc else 0}
+            import iecvice
+            win = iecvice.window([e[0] for e in ed], [i for i, _ in w.writes(0xD020)], khz, nb)
+            if win:
+                r["window"] = win
             log("bursts [start ms, len ms, edges, ATN edges, first pc, last pc]: %s" % json.dumps(r["bursts"]))
     finally:
         if w:
@@ -241,6 +276,8 @@ def main(argv=None):
     ap.add_argument("--format-wait", type=int, default=150)
     ap.add_argument("--fast-format", action="store_true",
                     help="format with the fast formatter (fmthw, about 63 s) instead of the DOS N0: (about 150 s); unverified on hardware")
+    ap.add_argument("--media", default="", help="the disk's brand and label, copied into the result (evidence runs)")
+    ap.add_argument("--disk-name", default="", help="NAME,ID the fast format writes (default HW1,H1); a brand here makes the next run's 'header before' name the disk")
     ap.add_argument("--fast-format-wait", type=int, default=75)
     ap.add_argument("--save-wait", type=int, default=240)
     ap.add_argument("--load-wait", type=int, default=180)   # the stock ROM's LOAD takes two minutes
@@ -249,6 +286,7 @@ def main(argv=None):
     ap.add_argument("--no-1541", action="store_true", help="with --drive81: the 1541 is off the bus; only the 1581 is renumbered")
     ap.add_argument("--no-renum", action="store_true", help="with --drive81: the 1581 is already device 8 (no renumbering)")
     ap.add_argument("--trace", action="store_true", help="the LOAD's IEC bursts from the debug stream (loadtime.bursts)")
+    ap.add_argument("--bump", type=int, default=0, help="bump the 1541's head this many times before the format")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     if not a.dry_run:
@@ -311,7 +349,7 @@ def main(argv=None):
         finally:
             if fake:
                 fake.stop()
-    print(json.dumps({"exit": code, "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
+    print(json.dumps({"exit": code, "media": a.media, "header": getattr(a, "header", ""), "tip": tip(), "std": a.std, "kernal": a.kernal, "hook": not a.no_hook, "result": result,
                       "log": os.path.relpath(path, loadkit.ROOT)}))
     return code
 
