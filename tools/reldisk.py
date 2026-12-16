@@ -50,6 +50,10 @@ def pet(text):
     return bytes(out)
 
 
+STFLAG = 0x03ff  # the stage's fallback flag: lane D's $02A7 is the first byte of the hook's live stub
+                 # (a stage RUN with the hook resident broke it); $03FC-$03FF is free on a stock C64
+
+
 def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None, stage=None,
           info=None, **fault):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
@@ -65,7 +69,8 @@ def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=Non
         import ldtool
         c2 = d.add(pet(stage), prg, ldboot.IL)
         code, lb = ldboot.stage(c2[0][0], c2[0][1], pet(stage), len(c2),
-                                ldboot.chain_xor(d.img, c2) ^ fault.get("ck_xor", 0), fault.get("sig", ldboot.SIG))
+                                ldboot.chain_xor(d.img, c2) ^ fault.get("ck_xor", 0), fault.get("sig", ldboot.SIG),
+                                STFLAG, True, prg[0] + 256 * prg[1] + len(prg) - 2)
         d.add(pet(file or name), code)
         ldtool.dir_first(d, pet(file or name))
         if info is not None:
