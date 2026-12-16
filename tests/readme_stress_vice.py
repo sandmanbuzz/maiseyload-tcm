@@ -41,7 +41,15 @@ class ReadmeStress(unittest.TestCase):
                     s = v.screen()
                     if s != old:
                         old, still = s, time.time()
-                    if "ready." in s.split("run")[-1] and "ANY KEY" not in s:
+                    if "for a 1541." in s.lower() and "ANY KEY" not in s:
+                        v.focus()                           # the last page: RUN/STOP until the clear, then let go
+                        v.xdown("Escape")
+                        try:
+                            while any(v.screen_lines()) and time.time() - still < 30:
+                                time.sleep(0.2)
+                        finally:
+                            v.xup("Escape")
+                        v.wait_for("ready.", timeout=60)
                         break
                     if "ANY KEY: MORE" in s:
                         pages += 1

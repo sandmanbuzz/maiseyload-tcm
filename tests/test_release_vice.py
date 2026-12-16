@@ -73,7 +73,7 @@ class Release(unittest.TestCase):
                 deadline, old = time.time() + 60, s
                 while True:                                          # another page with its prompt, or READY at the end
                     s = v.screen()                                   # (warp can type a page between two polls)
-                    if s != old and ("ANY KEY: MORE" in s or "ready." in s):
+                    if s != old and ("ANY KEY: MORE" in s or "for a 1541." in s.lower()):
                         break
                     self.assertLess(time.time(), deadline, "no page and no READY:\n" + s)
                     time.sleep(0.5)
@@ -81,9 +81,11 @@ class Release(unittest.TestCase):
             print("pages", pages, file=sys.stderr)
             for ln in (text[0], text[1], "krill which is copyright 2022 gunnar", "beat, and to everyone who ever waited", "for a 1541."):
                 self.assertIn(ln, seen, "%r not typed" % ln)
+            time.sleep(3)
+            self.assertNotIn("ready.", v.screen(), "the last page left without RUN/STOP")
+            self.stop_out(v)
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost")
-            self.assertEqual(v.mem(0xd018, 0xd018)[0] & 0xfe, 0x16, "the ROM's lower/upper set back")
             n = [n for _, n, name in ents if name == self.HOOK.encode()][0]
             self.poke_rst(v, r["labels"])
             v.type('?chr$(147)\nload"%s",8\n' % self.HOOK.lower())
@@ -94,9 +96,9 @@ class Release(unittest.TestCase):
             self.assertEqual((rst, nacc), (0, n), "the LOAD after the typer was not fast")
 
     def test_readme_last_page(self):
-        """A text of exactly two pages: the last line fills the second page, and the typer ends at READY
-        without a prompt for a third (it used to prompt, then clear the screen and end on a blank one)."""
-        lines = ["LINE %d" % i for i in range(1, 47)]
+        """A text of exactly two pages: the last line fills the second page, and the typer stays on it with
+        no prompt for a third and no READY; a key there does not leave (owner, 2026-12-16), RUN/STOP does."""
+        lines = ["LINE %d" % i for i in range(1, 49)]
         img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text="\r".join(lines).encode() + b"\r", file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
@@ -109,14 +111,16 @@ class Release(unittest.TestCase):
             v.type("run\n")
             v.wait_for("RUN/STOP: OUT", timeout=60)
             v.type(" ")
-            s = v.wait_for("line 46", timeout=60)
-            deadline = time.time() + 30
-            while "ready." not in s and "RUN/STOP: OUT" not in s and time.time() < deadline:
-                time.sleep(0.5)
-                s = v.screen()
+            v.wait_for("line 48", timeout=60)
+            time.sleep(3)
+            v.type(" ")
+            time.sleep(3)
+            s = v.screen()
             print(s, file=sys.stderr)
             self.assertNotIn("RUN/STOP: OUT", s, "a prompt after the last page")
-            self.assertIn("ready.", s.split("line 46")[-1], "no READY under the last line")
+            self.assertNotIn("ready.", s, "a key left the last page")
+            self.assertIn("line 48", s)
+            self.stop_out(v)
 
     def test_readme_then_star(self):
         """The README's order on a fresh machine: LOAD"README",8, RUN, RUN/STOP out of the typer, then
@@ -144,16 +148,8 @@ class Release(unittest.TestCase):
             v.type('load"readme",8\n')
             v.wait_for("ready.", timeout=60, after='"readme",8')
             v.type("run\n")
-            if stop:
-                v.wait_for("RUN/STOP: OUT", timeout=60)
-                v.focus()                                       # RUN/STOP held (VICE's Escape) until READY
-                v.xdown("Escape")
-                try:
-                    v.wait_for("ready.", timeout=60, after="RUN/STOP: OUT")
-                finally:
-                    v.xup("Escape")
-            else:
-                v.wait_for("ready.", timeout=60, after="run")
+            v.wait_for("RUN/STOP: OUT" if stop else "hi", timeout=60, after="run")
+            self.stop_out(v)
             v.type('?chr$(147)\nload"*",8,1\n')
             s = v.wait_for("ready.", timeout=60, after='"*",8,1')
             got = bytes(v.mem(0x0801, 0x0801 + len(stage) - 3))
@@ -254,6 +250,25 @@ class Release(unittest.TestCase):
             after = listing()
             self.assertEqual(after, before, "V changed the directory or the blocks free")
             self.assertEqual(len(before), len(ents) + 2, "header, entries, blocks free")
+
+    def stop_out(self, v):
+        """RUN/STOP out of the typer: held (VICE's Escape) until it clears the screen, let go (it waits for
+        that, or BASIC would BREAK), then READY alone on a clear screen in the stock colours and font."""
+        v.focus()
+        v.xdown("Escape")
+        try:
+            deadline = time.time() + 60
+            while any(v.screen_lines()):
+                self.assertLess(time.time(), deadline, "no clear screen:\n" + v.screen())
+                time.sleep(0.2)
+        finally:
+            v.xup("Escape")
+        v.wait_for("ready.", timeout=60)
+        s = v.screen()
+        self.assertEqual([ln for ln in v.screen_lines() if ln], ["ready."], "READY alone after the typer:\n" + s)
+        d018, d020, d021 = v.mem(0xd018, 0xd018)[0] & 0xfe, v.mem(0xd020, 0xd020)[0] & 15, v.mem(0xd021, 0xd021)[0] & 15
+        self.assertEqual((d018, d020, d021, v.mem(0x0286, 0x0286)[0]), (0x14, 14, 6, 14), "the font and colours back")
+        return s
 
     @staticmethod
     def poke_rst(v, L):

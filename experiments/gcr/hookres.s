@@ -17,12 +17,17 @@ UNTLK  = $ffab
 SRCHNG = $f5af                  ; ILOAD's SEARCHING FOR (direct mode)
 LDING  = $f5d2                  ; ILOAD's LOADING / VERIFYING (direct mode)
 
-.macro kcall t                  ; a KERNAL call through the stub's kc (X lost; A in, A and C out)
-        ldx #<t
+.macro kcall t                  ; a KERNAL call through the stub's kc (X lost; A in, A and C out); a target
+.if .const(t) .and (>(t) = $ff) ; in page $FF by kx
+        ldx #<(t)
+        jsr kx
+.else
+        ldx #<(t)
         stx kj + 1
-        ldx #>t
+        ldx #>(t)
         stx kj + 2
         jsr kc
+.endif
 .endmacro
 
 ; hmain: (the stub sent a load, X 0, or a save, X $80)
@@ -115,6 +120,8 @@ hm6b:
 .endif
         jsr h7t                 ; (drive 8 not known to be a 1541 here)
         lda #11
+        .byte $2c               ; (BIT $0CA9)
+hm9n:   lda #12
         sta rst
         jmp hpv
 hm9:
@@ -127,10 +134,7 @@ hm9:
         bmi hm9n
 .endif
         jsr hty                 ; not a 1541 (a 1581 would run boot.s as 6502 code from its buffer RAM): the
-        bcc hm9z                ; original ILOAD or ISAVE, rst 12
-hm9n:   lda #12
-        sta rst
-        jmp hpv
+        bcs hm9n                ; original ILOAD or ISAVE, rst 12
 hm9z:   lda $d015               ; ours from here: the screen and the sprites off for the LOAD or SAVE (no bad
         ldx #$7f                ; (the keyboard's RUN/STOP row, whatever the caller left there: hstop, sv's v_sdg)
         stx $dc00
@@ -179,12 +183,20 @@ hm8:    lda $fffa,x             ; for the load, an RTI each
         bpl hm8
         lda #0
         sta rst
+.ifdef RSCT
         sta ncmd
         sta nacc
         sta nplc
         sta nrej
         sta nres
         sta sesf
+.else
+        ldx #sesf - ncmd        ; ncmd, nacc, nplc, nrej, (mps: set before it is read), nres, sesf
+hmz:    sta ncmd,x
+        dex
+        bpl hmz
+.assert sesf - ncmd = 6, error, "hook: hmz's variables"
+.endif
 .ifdef BENCH
         sta logn
 .endif
@@ -252,7 +264,7 @@ hb3:    jsr pss
         dec tries
         bne hb3
         lda #3                  ; no session
-        jmp fback
+        .byte $2c               ; (BIT $02A9)
 hb2:    lda #2                  ; no "up" from boot.s
         jmp fback
 hb4:    ldx #0
@@ -381,17 +393,8 @@ hc1:    lda (ip),y
 kboot:  lda #0
         sta kst
         ldx #cmr - ctab
-        ldy #6
-        jsr kcmd
+        jsr kmr
         bcs kf0
-        jsr ktalk
-        jsr acp
-        sta hid
-        jsr unt
-        lda $90
-        and #$bf                ; EOI on the byte
-        bne kf0
-        lda hid
         bne kb0                 ; the DOS knows the track: no I0
         ldx #ci0 - ctab
         ldy #2
@@ -457,7 +460,17 @@ kb4:    ldy bo
 ; hty: M-R $E5C6, 1 (the DOS ROM's version digit: '4' on the 1541 family, hardware-notes busscan). C set: drive 8
 ; is not a 1541, or did not answer
 hty:    ldx #cmt - ctab
-        ldy #6
+        jsr kmr
+        bcs hty1
+.ifdef H81
+        eor #'8'                ; the 1581's ROM: '8' at $A6E9
+.else
+        eor #'4'
+.endif
+        cmp #1                  ; C clear: a 1541
+hty1:   rts
+; kmr: the M-R at ctab + X, its byte to hid and A (Z). C set: no device, or ST more than the byte's EOI
+kmr:    ldy #6
         jsr kcmd
         bcs hty1
         jsr ktalk
@@ -465,17 +478,9 @@ hty:    ldx #cmt - ctab
         sta hid
         jsr unt
         lda $90
-        and #$bf
-        bne hty1
+        and #$bf                ; EOI on the byte
+        cmp #1
         lda hid
-.ifdef H81
-        eor #'8'                ; the 1581's ROM: '8' at $A6E9
-.else
-        eor #'4'
-.endif
-        cmp #1                  ; C clear: a 1541
-        rts
-hty1:   sec
         rts
 .ifdef H81
 ; h81m: the 1581 LOAD (srv81.s op 3: the drive reads the directory and the chain itself and sends every block).
@@ -645,6 +650,7 @@ kcmd:   jsr kcmd2
         bcs kc9
         jsr unl
         clc
+ktk1:
 kc9:    rts
 kcmd2:  inc kst
         stx bo + 1
@@ -654,7 +660,8 @@ kcmd2:  inc kst
         lda #$6f
         kcall SECOND
         lda $90
-        bmi kc8
+        asl
+        bcs kc9                 ; no device
 kc1:    ldy bo + 1
         lda ctab,y
         jsr cio
@@ -663,8 +670,6 @@ kc1:    ldy bo + 1
         bne kc1
         clc
         rts
-kc8:    sec
-        rts
 ktalk:  lda #0                  ; EOI from what came before
         sta $90
         lda #8
@@ -672,17 +677,24 @@ ktalk:  lda #0                  ; EOI from what came before
         bit $90                 ; no drive 8 (gone in a SAVE): the ROM's TKSA waits for its CLK for ever
         bmi ktk1
         lda #$6f
-        kcall TKSA
-ktk1:   rts
+        ldx #<TKSA
+        bne kx                  ; (always)
+.assert >TKSA = $ff && <TKSA <> 0, error, "hook: ktalk's TKSA"
+; acp, unt, cio, unl: ACPTR, UNTLK, CIOUT, UNLSN; kx: the KERNAL's $FFxx, X its low byte (kc). Each entry skips
+; the next one's LDX as a BIT (of RAM under BASIC: $A8A2, $ABA2, $AEA2)
 acp:    inc kst
-        kcall ACPTR
-        rts
-unt:    kcall UNTLK
-        rts
-cio:    kcall CIOUT
-        rts
-unl:    kcall UNLSN
-        rts
+        ldx #<ACPTR
+        .byte $2c
+unt:    ldx #<UNTLK
+        .byte $2c
+cio:    ldx #<CIOUT
+        .byte $2c
+unl:    ldx #<UNLSN
+kx:     stx kj + 1
+        ldx #$ff
+        stx kj + 2
+        jmp kc
+.assert >ACPTR = $ff && >UNTLK = $ff && >CIOUT = $ff && >UNLSN = $ff, error, "hook: kx's page"
 ; h7e: a "*" LOAD the ROM takes: M-W $7E 0 first, so the DOS searches the directory (the first match), not
 ; the last file's track and sector ($7E, $026F; set by any ROM LOAD, cleared only by the drive's reset)
 .ifdef H81
@@ -722,9 +734,7 @@ rok:    ldx #4
         jmp rk1
 rq:
 .endif
-rq81:   jsr quit
-        jsr hrest
-        jsr dwait
+rq81:   jsr hqd
         bcc rk0
         lda #5                  ; the DOS did not come back: the file is in all the same (the next LOAD finds out)
         sta rst
@@ -758,11 +768,9 @@ fback:  sta rst
         lda sesf
         beq hfb1
         jsr quit
-hfb1:    jsr hrest
-        jsr dwait
+hfb1:   jsr hrd
         bcc hpass
-        lda #5
-        sec
+        lda #5                  ; (C set)
         clv
         jmp hout
 hpass:  jsr h7e

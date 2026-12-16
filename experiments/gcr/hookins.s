@@ -47,7 +47,8 @@ ent:    sei
         jsr icp
         inc $01
 .ifndef NOSAVE
-        ldx #0                  ; the SAVE's M-E tails above the resident part (sv.s): SVXN, 256 to 512
+.ifdef RES
+        ldx #0                  ; v_sto and the SAVE's M-E tails above the resident part (sv.s): SVXN, 256 to 512
 is5:    lda svxsrc,x
         sta SVX,x
         lda svxsrc + SVXN - 256,x
@@ -55,6 +56,14 @@ is5:    lda svxsrc,x
         inx
         bne is5
 .assert SVXN >= 256 && SVXN <= 512, error, "hook: is5's copy"
+.else
+        ldx #<SVXN              ; v_sto above the resident part (sv.s; the M-E tails are with the SAVE's code)
+is5:    lda svxsrc - 1,x
+        sta SVX - 1,x
+        dex
+        bne is5
+.assert SVXN < 256, error, "hook: is5's copy"
+.endif
         ldx #ENCN               ; v_enc (sv.s) at VENC, $FF00 up
 is6:    lda encsrc - 1,x
         sta VENC - 1,x
@@ -129,7 +138,11 @@ is01:   .byte 0
 io:     .word 0
 iso:    .word 0
 ban:    .byte "IN MEMORY OF: MOUSE, PENDING, KITTEN", $0d
+.ifdef SCRON
+        .byte "MANXLOAD / TCM", $0d    ; the screen-on build's own name (owner, 2026-12-16)
+.else
         .byte "MAISEYLOAD / TCM", $0d
+.endif
 BANN    = * - ban
 icp:    ldy #0                  ; X pages from (src) to (zp)
 ic1:    lda (src),y
@@ -218,7 +231,7 @@ rgl:    .byte <(PORT - ASR), <(PORT - REL), <(PORT - ASR), <(PORT - REL)
 ; holds; it answers with C, A, X, Y as the KERNAL's LOAD or SAVE does, or with V set (X as it came): not for
 ; us, and the original ILOAD (its own A 0: a load) or ISAVE runs as if we had not been there. A verify,
 ; another device, a signature that does not hold: the original at once. kc: a KERNAL call from the resident
-; part (kj's operand the target; A in, A, X, Y and C out; IRQs as the KERNAL leaves them, off on return;
+; part (kj's operand the target; A in, A, Y and C out, X lost; IRQs as the KERNAL leaves them, off on return;
 ; hb35 is the resident part's, set on its entry). ISAVE's ABI: $C1/$C2 to $AE/$AF, $BA, $BB/$B7; A, X, Y
 ; carry nothing ($F5DD stored them), so X is free for the mode.
 stsrc:
@@ -257,18 +270,16 @@ pass:   jmp (orig)
 spass:  jmp (sorig)
 shook:  ldx #$80                ; ISAVE
         bne hk2
-kc:     pha
-        lda hs01
-        sta $01
-        pla
+kc:     ldx hs01                ; (X: no call takes one, none's is used)
+        stx $01
 kj:     jsr $ffff
         sei
-        pha
-        lda hb35
-        sta $01
-        pla
+        ldx hb35
+        stx $01
         rts
-sorig:  .word $f5ed
+        .res STUB + $57 - *     ; free; sorig, hook and shook stay where an older stub has them (a reinstall
+sorig:  .word $f5ed             ; over a live one reads its orig and sorig, and compares with hook and shook)
+.assert shook = STUB + $40, error, "hook: shook moved"
 stend:
 STN     = stend - STUB
         .org stsrc + STN

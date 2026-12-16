@@ -3336,7 +3336,11 @@ class HookRes(Hook):
     _brkn = 0
     TRACE = ()             # drive ROM addresses to log (VICE trace) around the first direct call
 
+    SCRON = False               # the screen-on build instead (non-RES)
+
     def image(self, tag, prg, **kw):
+        if self.SCRON:
+            return Hook.image(self, tag, prg, scron=True, **kw)
         return super().image(tag, prg, res=True, resdrv=self.RESDRV, **kw)
 
     def drun(self, v, L, mode, secs=60):
@@ -4200,6 +4204,16 @@ class HookSaveOn(HookSave):
     in 5b17dd3; screen on, it fell back to the ROM's SAVE at 1 byte); the LOAD alone keeps the screen on."""
     def image(self, tag, prg, **kw):
         return Hook.image(self, tag, prg, scron=True, **kw)
+
+
+class HookSaveOnFull(HookSaveFull):
+    """HookSaveFull on the screen-on build: v_sto and v_m3 where that build keeps them (sv.s svtb)."""
+    SCRON = True
+
+
+class HookSaveOnCut(HookSaveCut):
+    """HookSaveCut on the screen-on build (as HookSaveOnFull)."""
+    SCRON = True
 
 
 class HookResDump(HookRes):
