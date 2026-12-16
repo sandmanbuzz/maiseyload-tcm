@@ -16,6 +16,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_swap_vice as tsw  # noqa: E402  (a module import: a class import would run its tests here too)
 
 
+class OnBoot(tsw.Boot):
+    """tsw.Boot, then the screen-on build over it: LOAD"MANXLOAD/TCM",8,1 and RUN as a user picks it. That
+    build QUITs after every LOAD (no srv5 kept), so every SAVE after a LOAD meets a fresh DOS there too."""
+
+    def boot(self):
+        v, s = super().boot()
+        try:
+            tag = s.type('load"%s",8,1' % tsw.R.ON.lower())
+            v.wait_for("ready.", timeout=120, after=tag)
+            tag = s.type("run", keep=True)
+            v.wait_for("manxload / tcm", timeout=60, after=tag)
+            v.wait_for("ready.", timeout=60, after="manxload / tcm")
+            s.L = tsw.reldisk.hook_build(scron=True)["labels"]
+            s.mon("> 002b 01 08 03 08", "> 0801 00 00")
+        except BaseException:
+            v.close()
+            raise
+        return v, s
+
+
 class SaveFresh(tsw.Boot, unittest.TestCase):
     TAG = "f"
 
@@ -51,6 +71,10 @@ class SaveFresh(tsw.Boot, unittest.TestCase):
             s.dir()
             s.load("new8", b"NEW8")
             s.detach_check()
+
+
+class SaveFreshOn(OnBoot, SaveFresh):
+    TAG = "fo"
 
 
 if __name__ == "__main__":

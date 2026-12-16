@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_swap_vice as tsw  # noqa: E402  (a module import: a class import would run its tests here too)
+import test_save_fresh_vice as tsf  # noqa: E402
 
 FILES = [   # name, load address, bytes
     (b"CASS", 0x0340, 150),            # the cassette buffer
@@ -49,6 +50,11 @@ class Edges(tsw.Boot, unittest.TestCase):
                     self.assertEqual(bytes(v.mem(0xD000, 0xD003)), bytes(4), "%r: a store into the I/O page" % n)
             s.mon("> d000 00")
             s.star("*")
+
+
+class EdgesOn(tsf.OnBoot, Edges):
+    """The same through the screen-on build (no BST: the other block path)."""
+    TAG = "eo"
 
 
 if __name__ == "__main__":
