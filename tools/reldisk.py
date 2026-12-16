@@ -171,7 +171,7 @@ def hook_prg(scron=False):
 
 
 TYPER = os.path.join(ROOT, "release", "typer.s")
-FONT = os.path.join(ROOT, "release", "hoshi.png")      # CC0, docs/design/release.md
+FONT = os.path.join(ROOT, "release", "hoshi.png")      # CC0, docs/design/release.md; hoshi.chr is made from it
 
 
 def typer_prg():
@@ -180,12 +180,9 @@ def typer_prg():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         obj, out, cfg = (os.path.join(tmp, n) for n in ("t.o", "t.prg", "t.cfg"))
-        import sfont
-        with open(os.path.join(tmp, "font.bin"), "wb") as f:
-            f.write(sfont.charset(sfont.glyphs(FONT)))
         with open(cfg, "w") as f:
             f.write("MEMORY { M: start=$07ff, size=$f801, file=%O; }\nSEGMENTS { CODE: load=M, type=rw; }\n")
-        subprocess.run(["ca65", TYPER, "--bin-include-dir", tmp, "-o", obj], check=True)
+        subprocess.run(["ca65", TYPER, "-o", obj], check=True)
         subprocess.run(["ld65", "-C", cfg, obj, "-o", out], check=True)
         with open(out, "rb") as f:
             return f.read()

@@ -80,8 +80,15 @@ class RelDisk(unittest.TestCase):
         self.assertEqual(reldisk.ascii_of(b"\xcdAISEY \xd8\r"), "Maisey X\r")
 
     def test_charset(self):
-        import sfont
-        c = sfont.charset(sfont.glyphs(reldisk.FONT))
+        """release/hoshi.chr, which the typer includes, is what sfont makes of release/hoshi.png."""
+        with open(os.path.join(os.path.dirname(reldisk.FONT), "hoshi.chr"), "rb") as f:
+            c = f.read()
+        try:
+            import sfont
+        except ImportError:                                         # no PIL (the CI container)
+            sfont = None
+        if sfont:
+            self.assertEqual(c, sfont.charset(sfont.glyphs(reldisk.FONT)), "make hoshi.chr again")
         self.assertEqual(len(c), 1024)
         self.assertEqual(c[32 * 8:33 * 8], bytes(8), "screen code 32 is a space")
         for sc in (1, 26, 48, 57, 65, 90):                          # a z 0 9 A Z have ink

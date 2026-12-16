@@ -128,4 +128,4 @@ fn:     .byte "README TEXT,S,R"
 fn_n    = * - fn
 row:    .byte 0
 st:     .byte 0
-font:   .incbin "font.bin"         ; tools/reldisk.py typer_prg: sfont.charset(release/hoshi.png)
+font:   .incbin "hoshi.chr"        ; sfont.charset(release/hoshi.png); tools/test_reldisk.py checks it
