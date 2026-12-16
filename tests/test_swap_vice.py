@@ -36,7 +36,8 @@ from vicetest import Vice  # noqa: E402
 import reldisk  # noqa: E402
 import d64lay  # noqa: E402
 
-R = trv.Release
+def R():                                  # (a module-level name for Release would make unittest run its tests here)
+    return trv.Release
 FAST, ROM, STOP = 0, 0xEE, 9
 CNT = 0x03EF                    # the SAVE fallback count: $03E0 INC CNT, JMP the ROM's ISAVE (the stub owns $02A7-$033B)
 BIG = b"BIG"
@@ -65,9 +66,9 @@ def disk(ident, files, name=None):
 def corpus():
     """{key: (image, slots, files)}: the release disk and the synthetic ones."""
     r = reldisk.hook_build()
-    rel, _ = reldisk.build(R.NAME, R.BUILD, hook=R.HOOK, prg=r["prg"], readme_text=b"HELLO\r", art=R.ART,
-                           file=R.FILE, on=(R.ON, reldisk.hook_prg(scron=True), R.NOTE))
-    names = [R.FILE.encode(), R.HOOK.encode(), R.ON.encode()]
+    rel, _ = reldisk.build(R().NAME, R().BUILD, hook=R().HOOK, prg=r["prg"], readme_text=b"HELLO\r", art=R().ART,
+                           file=R().FILE, on=(R().ON, reldisk.hook_prg(scron=True), R().NOTE))
+    names = [R().FILE.encode(), R().HOOK.encode(), R().ON.encode()]
     c = {"R": (rel, slots(bytearray(rel)), {n: d64lay.chain_of(bytearray(rel), n)[1] for n in names})}
     c["A"] = disk(b"TC", [(b"ALPHA", 0x1000, 20 * 254 - 7, 10, None), (b"BETA", 0x2000, 600, 10, None)])
     c["B"] = disk(b"S2", [(b"BRAVO", 0x0801, 40 * 254 - 2, 1, None)] +
@@ -174,7 +175,7 @@ class Sess:
             v._cmd("x")
         else:
             s = v.wait_for("ready.", timeout=180, after=tag)
-        rst, nacc = R.rst_nacc(v, L)
+        rst, nacc = R().rst_nacc(v, L)
         tail = s.split(tag)[-1].lower()
         lo, hi = v.mem(0x0330, 0x0331)
         self.t.assertNotEqual(lo | hi << 8, trv.ILOAD_ROM, "the hook was lost (%s)" % self.log[-12:])
@@ -203,7 +204,7 @@ class Sess:
         self.mon("bank ram", "> %04x ee" % self.L["rst"], "bank cpu")
         tag = self.type('load"$",8')
         s = self.v.wait_for("ready.", timeout=180, after=tag)
-        rst, _ = R.rst_nacc(self.v, self.L)
+        rst, _ = R().rst_nacc(self.v, self.L)
         self.say('load"$": rst %02x' % rst)
         self.t.assertNotIn("error", s.split(tag)[-1].lower(), "LOAD\"$\" on %s" % self.cur)
         self.t.assertEqual(rst, ROM, "LOAD\"$\" is the ROM's, the hook untouched (%s)" % self.cur)
