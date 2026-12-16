@@ -119,7 +119,9 @@ out:    jsr CLRCHN
         lda keep+4
         sta $0291
         lda #0
-        sta $c6                 ; keys pressed while it typed are not typed at READY
+        sta $d4                 ; quote, reverse and insert off: RUN/STOP inside LOAD"..." still clears
+        sta $c7
+        sta $d8
         lda #$93                ; a clear screen in the colours we found
         jsr CHROUT
 o1:     jsr STOP                ; RUN/STOP let go first: BASIC would see it held and print BREAK
@@ -152,7 +154,10 @@ x0:     stx row
         jsr c15
 x9:     jsr CLRCHN
         lda #15
-        jmp CLOSE
+        jsr CLOSE
+        lda #0
+        sta $c6                 ; keys pressed while it typed or closed are not typed at READY
+        rts
 ; c15: the command channel opened with the command at YX, A bytes
 c15:    jsr SETNAM
         lda #15
