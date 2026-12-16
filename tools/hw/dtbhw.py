@@ -148,7 +148,7 @@ def fast_format(u, a, log, sleep):
     log("directory header before the format: %s" % a.header)
     if not os.path.exists(fmthw.PRG):
         raise loadkit.Refused("build %s first (make -f experiments/fmt/Makefile.fmt ../../build/fmtprg.prg)" % fmthw.PRG)
-    ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait)
+    ns = argparse.Namespace(dev=10 if a.drive81 else 8, wait=a.fast_format_wait, disk_name=a.disk_name)
     r = fmthw.one(u, 1, ns, log, sleep)
     log("fast format: %s" % json.dumps(r))
     if not a.dry_run and not (r["done"] and r.get("valid") and r.get("free")):
@@ -277,6 +277,7 @@ def main(argv=None):
     ap.add_argument("--fast-format", action="store_true",
                     help="format with the fast formatter (fmthw, about 63 s) instead of the DOS N0: (about 150 s); unverified on hardware")
     ap.add_argument("--media", default="", help="the disk's brand and label, copied into the result (evidence runs)")
+    ap.add_argument("--disk-name", default="", help="NAME,ID the fast format writes (default HW1,H1); a brand here makes the next run's 'header before' name the disk")
     ap.add_argument("--fast-format-wait", type=int, default=75)
     ap.add_argument("--save-wait", type=int, default=240)
     ap.add_argument("--load-wait", type=int, default=180)   # the stock ROM's LOAD takes two minutes
