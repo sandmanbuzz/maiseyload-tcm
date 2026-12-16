@@ -226,11 +226,15 @@ Left as an owner option.
 
 **Not run:** hardware (the bench worker's).
 
+**The banner** (owner, 2026-12-16, final): `hookins.s` prints it once the hook is installed, both builds,
+not when the installer declines (PAL-N) and not in the TEST build. Two lines, as written:
+
+    IN MEMORY OF: MOUSE, PENDING, KITTEN
+    MAISEYLOAD / TCM
+
 ## Not done
 
 - The claim run on the tagged PRG (the owner's 1541 bench), and the disk built from the tag.
-- A banner. The installer prints nothing today. Any banner is a code change in `hookins.s`, so it has to
-  land before the tag or it means a new tag.
 - The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
 - **The README afterword: blocks ship** (owner, 2026-12-16: the owner's ship sign-off is no good until it is

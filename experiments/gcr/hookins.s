@@ -111,6 +111,14 @@ is4:    lda s2src,x
         sta $0332
         lda #>shook
         sta $0333
+.ifndef TEST
+        ldx #0                  ; the banner (owner, 2026-12-16), only when installed
+ibn:    lda ban,x
+        jsr $ffd2
+        inx
+        cpx #BANN
+        bne ibn
+.endif
 pn:     cli
 .ifdef TEST
         jmp drv
@@ -120,6 +128,9 @@ pn:     cli
 is01:   .byte 0
 io:     .word 0
 iso:    .word 0
+ban:    .byte "IN MEMORY OF: MOUSE, PENDING, KITTEN", $0d
+        .byte "MAISEYLOAD / TCM", $0d
+BANN    = * - ban
 icp:    ldy #0                  ; X pages from (src) to (zp)
 ic1:    lda (src),y
         sta (zp),y
