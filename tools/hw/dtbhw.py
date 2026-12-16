@@ -10,6 +10,7 @@ IEC transfer). DTB's own bytes are wiped before LOAD and compared after it, exce
 there). --no-hook: the baseline. --kernal stock: switches the C64's KERNAL for the run; the drive's ROM is a chip. Takes the ultimate lock, quiets the bus, puts the configuration back.
 Exit: 0 both results and the right bytes; 1 not; 2 refused or the harness failed."""
 import argparse
+import gzip
 import json
 import os
 import signal
@@ -24,6 +25,9 @@ import dtb  # noqa: E402
 import ultimate  # noqa: E402
 
 MODES = {"ntsc": None, "pal": "PAL"}    # None: leave the machine's baseline (NTSC-50)
+# 6510 kHz per mode: the PLL reference / 32, from the firmware's colour timings (software/u64/color_timings.cc);
+# NTSC-50 keeps PAL's 63-cycle lines on a clock 0.065% faster, not NTSC's 1022.727
+KHZ = {"ntsc": 985.891, "pal": 985.248}
 WIPE = (dtb.DATA_START, dtb.DATA_END)
 SEEN = ((dtb.DATA_START, 0xA000), (0xC000, dtb.DATA_END))
 HOOK = bytes([0xA7, 0x02])             # ILOAD at hookcfg.inc's STUB
@@ -218,7 +222,7 @@ def session(u, a, log, sleep):
     w = None
     if a.trace:
         import debugstream
-        w = debugstream.Watch(u, ring=1500000).start()
+        w = debugstream.Watch(u, watch=(0xD020,), ring=1500000).start()   # DTB's border marks its timer window
         w.cold(300)
     try:
         r["load"] = measure(u, "load", a.load_wait, log, sleep)
@@ -227,11 +231,19 @@ def session(u, a, log, sleep):
             ed = w.edges_since(0)
             lo, hi = [float(x) for x in os.environ.get("DTB_EDGES_MS", "0,0").split(",")]
             json.dump(ed[:3000] if not hi else [e for e in ed if lo <= (e[0] - ed[0][0]) / loadtime.MS <= hi], open(os.path.join(os.environ.get("DTB_EDGES_DIR", "."), "edges.json"), "w"))
+            with gzip.open(os.path.join(os.environ.get("DTB_EDGES_DIR", "."), "edges-all.json.gz"), "wt") as f:
+                json.dump({"format": "[word index (one 6510 cycle each), lines (bit4 CLK, bit5 DATA, bit6 ATN; 1 = released), 6510 address]",
+                           "khz": KHZ[a.std], "lost_packets": w.gaps, "border": w.writes(0xD020), "list": ed}, f)
             r["bursts"] = loadtime.bursts(ed, 4.0) if ed else []
+            khz, nb = KHZ[a.std], (r["load"] or {}).get("bytes", 0)
+            r["lost_packets"] = w.gaps          # a lost packet shortens every span below by its words
             if ed:
-                cyc = ed[-1][0] - ed[0][0]    # first to last IEC edge of the LOAD: cycles of the 6510
-                khz = 985.248 if a.std == "pal" else 1022.727
-                r["e2e"] = {"cycles": cyc, "ms": round(cyc / khz, 1), "bps": round(r["load"]["bytes"] * khz * 1000 / cyc) if r["load"] and cyc else 0}
+                cyc = ed[-1][0] - ed[0][0]    # first to last IEC edge: includes DTB's own stock bus traffic around the LOAD
+                r["e2e"] = {"cycles": cyc, "ms": round(cyc / khz, 1), "bps": round(nb * khz * 1000 / cyc) if nb and cyc else 0}
+            import iecvice
+            win = iecvice.window([e[0] for e in ed], [i for i, _ in w.writes(0xD020)], khz, nb)
+            if win:
+                r["window"] = win
             log("bursts [start ms, len ms, edges, ATN edges, first pc, last pc]: %s" % json.dumps(r["bursts"]))
     finally:
         if w:

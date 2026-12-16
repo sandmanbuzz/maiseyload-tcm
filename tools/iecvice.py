@@ -165,6 +165,21 @@ def marks(text):
     return [(int(c), "%s %s" % (k, a)) for k, a, c in MARK.findall(text)]
 
 
+def window(edges, border, khz, nbytes=None):
+    """DTB's timer window from the cycles of its border writes and of the bus edges: the longest gap between
+    border writes (on just before its timer starts, off just after it stops), or None without two writes."""
+    if len(border) < 2:
+        return None
+    on, off = max(zip(border, border[1:]), key=lambda p: p[1] - p[0])
+    inw = [c for c in edges if on <= c <= off]
+    w = {"on": on, "off": off, "cycles": off - on, "ms": round((off - on) / khz, 1),
+         "edges_before": sum(c < on for c in edges), "edges_after": sum(c > off for c in edges),
+         "bus_ms": round((inw[-1] - inw[0]) / khz, 1) if inw else 0}
+    if nbytes and off > on:
+        w["bps"] = round(nbytes * khz * 1000 / (off - on))
+    return w
+
+
 def analyse(d, std, op="load", nbytes=None):
     """The summary for DIR d (and the edges): replay, the store-tracepoint check and the e2e."""
     with gzip.open(os.path.join(d, "iec-%s-%s.txt.gz" % (std, op)), "rt", encoding="utf-8") as f:
@@ -180,16 +195,9 @@ def analyse(d, std, op="load", nbytes=None):
     mk = marks(text)
     if mk:
         s["marks"] = [[c, k] for c, k in mk]
-        b = [c for c, k in mk if k == "store d020"]
-        if len(b) > 1:     # DTB's timer window: the longest gap between border stores (on before, off after)
-            on, off = max(zip(b, b[1:]), key=lambda p: p[1] - p[0])
-            w = [e for e in edges if on <= e[0] <= off]
-            s["window"] = {"on": on, "off": off, "ms": round((off - on) / KHZ[std], 1),
-                           "edges_before": sum(e[0] < on for e in edges), "edges_after": sum(e[0] > off for e in edges)}
-            if nbytes:
-                s["window"]["bps"] = round(nbytes * KHZ[std] * 1000 / (off - on))
-            if w:
-                s["window"]["bus_ms"] = round((w[-1][0] - w[0][0]) / KHZ[std], 1)
+        w = window([e[0] for e in edges], [c for c, k in mk if k == "store d020"], KHZ[std], nbytes)
+        if w:
+            s["window"] = w
     if edges:
         cyc = edges[-1][0] - edges[0][0]
         s["e2e"] = {"cycles": cyc, "ms": round(cyc / KHZ[std], 1)}
