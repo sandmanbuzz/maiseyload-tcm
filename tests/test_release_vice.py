@@ -103,6 +103,44 @@ class Release(unittest.TestCase):
             self.assertNotIn("RUN/STOP: OUT", s, "a prompt after the last page")
             self.assertIn("ready.", s.split("line 46")[-1], "no READY under the last line")
 
+    def test_readme_then_star(self):
+        """The README's order on a fresh machine: LOAD"README",8, RUN, RUN/STOP out of the typer, then
+        LOAD"*",8,1 and RUN as the README says. The 1541 DOS's "*" is the last file it loaded, not the
+        first, once it has loaded one: the typer must leave the drive so that "*" is the boot stage again."""
+        subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
+        info = {}
+        img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
+                               readme_text=reldisk.story(subs), file=self.FILE, on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE),
+                               info=info)
+        stage, typer = info["stage"], reldisk.typer_prg()
+        path = os.path.join(ROOT, "build", "t_release.d64")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(img)
+        with Vice(path, boot_device=None) as v:                 # attached, nothing loaded: a fresh machine
+            v.wait_for("ready.", timeout=60)
+            v.type('load"readme",8\n')
+            v.wait_for("ready.", timeout=60, after='"readme",8')
+            v.type("run\n")
+            v.wait_for("RUN/STOP: OUT", timeout=60)
+            v.focus()                                           # RUN/STOP held (VICE's Escape) until READY
+            v.xdown("Escape")
+            try:
+                v.wait_for("ready.", timeout=60, after="RUN/STOP: OUT")
+            finally:
+                v.xup("Escape")
+            v.type('?chr$(147)\nload"*",8,1\n')
+            s = v.wait_for("ready.", timeout=60, after='"*",8,1')
+            print(s, file=sys.stderr)
+            got = bytes(v.mem(0x0801, 0x0801 + len(stage) - 3))
+            what = "the stage" if got == stage[2:] else "README" if got == typer[2:len(stage)] else "something else"
+            print("load\"*\",8,1 after the typer:", what, got[:16].hex(), file=sys.stderr)
+            self.assertEqual(what, "the stage")
+            v.type("run\n")
+            v.wait_for("ready.", timeout=60, after="run")
+            lo, hi = v.mem(0x0330, 0x0331)
+            self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the stage did not install the hook")
+
     def test_del_load(self):
         """LOAD of a directory-art name (a DEL entry, its chain the directory's) through the hook answers as
         the ROM's LOAD does (the screen's last lines), and the hook stays in."""
