@@ -333,6 +333,22 @@ class HkBootNtsc(HkBoot):
     HZ = 1022727.0
 
 
+class HkBootDrean(HkBoot):
+    """PAL-N (65 cycles a line, 312 lines, 1.023 MHz): NTSC's read timing, by the frame's cycle count."""
+    EXTRA = RAM + ("-model", "drean")
+    HZ = 1023440.0
+    ONLY_NEW = True
+    PLAIN = False
+
+
+class HkBootOldNtsc(HkBoot):
+    """Old NTSC (64 cycles a line, 262 lines): line 255, where the frame is measured, is still there."""
+    EXTRA = RAM + ("-model", "oldntsc")
+    HZ = 1022727.0
+    ONLY_NEW = True
+    PLAIN = False
+
+
 class HkBootAgain(HkBoot):
     """The reinstall with the hook in: the stage loads through the hook, then pulls the hook over the slow wire;
     today the hook loads itself fast."""
