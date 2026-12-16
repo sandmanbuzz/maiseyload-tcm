@@ -50,12 +50,28 @@ def pet(text):
     return bytes(out)
 
 
-def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None):
+def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None, stage=None,
+          info=None, **fault):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
     disk's; file, the first file's (default: name); on, (name, PRG[, note]) of the screen-on build, second,
-    and note a DEL line right under it."""
+    and note a DEL line right under it.
+    stage (lab, the boot-stage spike; release.md "Boot stage spike"): the name the hook goes on the disk
+    under, at interleave 13; the first file is then lane D's stage (ldb.s by ldboot.stage), which pulls the
+    hook over fastboot1541's wire and starts it at 2061. info, a dict, gets the stage's bytes, labels and
+    the hook's chain; fault, ldboot.stage's test faults (ck_xor, sig)."""
     d = d64lay.Disk(name=pet(name), ident=ID)
-    d.add(pet(file or name), prg)
+    if stage:
+        import ldboot
+        import ldtool
+        c2 = d.add(pet(stage), prg, ldboot.IL)
+        code, lb = ldboot.stage(c2[0][0], c2[0][1], pet(stage), len(c2),
+                                ldboot.chain_xor(d.img, c2) ^ fault.get("ck_xor", 0), fault.get("sig", ldboot.SIG))
+        d.add(pet(file or name), code)
+        ldtool.dir_first(d, pet(file or name))
+        if info is not None:
+            info.update(stage=code, labels=lb, chain=c2)
+    else:
+        d.add(pet(file or name), prg)
     if on:
         d.add(pet(on[0]), on[1])
         if len(on) > 2 and on[2]:
@@ -206,6 +222,7 @@ def main(argv=None):
     ap.add_argument("--load", help="the claim's LOAD figure as printed, e.g. 8,174 (B/s)")
     ap.add_argument("--save", help="the claim's SAVE figure as printed, e.g. 3,079 (B/s)")
     ap.add_argument("--art", help="directory art: one entry per line")
+    ap.add_argument("--stage", help="lab: the first file is the boot stage; the hook goes on the disk under this name")
     a = ap.parse_args(argv)
 
     def rd(p):
@@ -229,7 +246,7 @@ def main(argv=None):
         text = story(subs) if a.story else rd(a.readme_text) if a.readme_text else None
         on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True), a.on_note) if a.on_file else None
         img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
-                          readme, text, art, a.file, on)
+                          readme, text, art, a.file, on, a.stage)
     except (ValueError, AssertionError) as e:
         print(json.dumps({"error": str(e)}))
         return 1
