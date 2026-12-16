@@ -1952,6 +1952,18 @@ pix:    .byte 0
 psx:    .byte 0
 ii:     .byte 0
 lkt:    .byte 0
+.ifdef HOOK
+l0      = UT4 + $100            ; read only where a block of this LOAD wrote them: not in the resident part
+l1      = l0 + 21
+pos     = l1 + 21               ; the same: every LOAD writes them before it reads them (newtrk: us, own; wclr
+own     = pos + 21              ; and dacc: pos; tuc and dacc: tu; walk: lks; dwk: dcs, dcnt), SAVE never
+us      = own + 21
+tu      = us + 21
+lks     = tu + 21
+dcs     = lks + 1
+dcnt    = dcs + 1
+.assert dcnt + 1 <= REC, error, "ld: the LOAD's arrays into the records"
+.else
 lks:    .byte 0
 dcs:    .byte 0
 dcnt:   .byte 0
@@ -1959,11 +1971,6 @@ pos:    .res 21
 own:    .res 21
 us:     .res 21
 tu:     .res 21
-.ifdef HOOK
-l0      = UT4 + $100            ; read only where a block of this LOAD wrote them: not in the resident part
-l1      = l0 + 21
-.assert l1 + 21 <= REC, error, "ld: l0, l1 into the records"
-.else
 l0:     .res 21
 l1:     .res 21
 .endif
