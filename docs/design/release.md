@@ -124,35 +124,36 @@ secondary address 1. A failed fallback: NEW, BASIC's error in direct mode (`?FIL
 and READY, `$2B-$32` a bare program's (`HkBootLost`).
 
 **Measured** (VICE in the container, warp, screen on, emulated seconds from the first `LOAD` to READY after
-the install, less VICE's typing of `RUN`; `experiments/gcr/test_hkboot.py`, tip 04de3f4).
+the install, less VICE's typing of `RUN`; `experiments/gcr/test_hkboot.py`, tip 283ab7b, release/pkg merged; the staged column
+varies about 0.2 s run to run with the rotational phase: stock PAL 9.83 to 10.06 on one tip).
 Plain: `LOAD"MAISEYLOAD/HOOK",8,1` and `RUN` on the release disk.
 
 | ROMs | today (hook first) | staged | plain hook |
 |---|---|---|---|
-| stock, PAL | 29.25 | 9.86 (2.97x) | 29.09 |
-| stock, NTSC | 29.02 | 9.84 (2.95x) | 29.06 |
-| JiffyDOS KERNAL, stock drive, PAL | 29.21 | 10.04 (2.91x) | 29.10 |
-| stock KERNAL, JiffyDOS drive, PAL | 22.96 | 8.67 (2.65x) | 23.81 |
-| stock KERNAL, JiffyDOS drive, NTSC | 22.75 | 8.68 (2.62x) | 23.78 |
-| JiffyDOS both, PAL | 5.52 | 7.47 | 6.92 |
-| JiffyDOS both, NTSC | 5.50 | 7.47 | 6.90 |
-| stock, PAL-N (Drean) | | 9.83 | |
+| stock, PAL | 29.25 | 10.04 (2.91x) | 29.09 |
+| stock, NTSC | 29.03 | 10.05 (2.89x) | 29.08 |
+| JiffyDOS KERNAL, stock drive, PAL | 29.04 | 10.04 (2.89x) | 29.10 |
+| stock KERNAL, JiffyDOS drive, PAL | 23.33 | 8.68 (2.69x) | 23.80 |
+| stock KERNAL, JiffyDOS drive, NTSC | 22.75 | 8.68 (2.62x) | 23.79 |
+| JiffyDOS both, PAL | 5.51 | 7.46 | 6.91 |
+| JiffyDOS both, NTSC | 5.50 | 7.46 | 6.91 |
+| stock, PAL-N (Drean) | | 9.85 | |
 | stock, old NTSC VIC (6567R56A) | | 9.84 | |
 
-Stock PAL: the stage's KERNAL `LOAD` 3.39 s, checks and `M-W` 0.36 s, the transfer 5.88 s (134 ms a block),
+Stock PAL: the stage's KERNAL `LOAD` 3.40 s, checks and `M-W` 0.36 s, the transfer 6.05 s (138 ms a block),
 the install 0.23 s.
 
 **Checked** (every row): the install (`$02A7-$02FF`, `$0330-$033B`, `$D000-$FFFF` under ROM, the PRG at
 the installer's entry, `$2B-$32`) is byte-identical to today's, but `frm` (the installer's frame measure);
 the plain row's too; a `LOAD` of the hook afterwards goes through the hook (reason 0, 44 blocks, exact).
 
-**Fallbacks** (stock PAL, VICE): a wrong ROM signature (before any `M-W`) 31.44 s; a wrong XOR (after the
-whole transfer) 37.60 s; the hook rewritten in place (`HkBootMoved`: `MANXLOAD/TCM` on the hook's old chain,
+**Fallbacks** (stock PAL, VICE): a wrong ROM signature (before any `M-W`) 31.41 s; a wrong XOR (after the
+whole transfer) 37.80 s; the hook rewritten in place (`HkBootMoved`: `MANXLOAD/TCM` on the hook's old chain,
 the hook after it; the walk ends on a wrong chain or XOR, then the KERNAL loads the right file by name)
-38.14 s; RUN 5.3 s after the `LOAD` with the motor stopped 16.52 s (the wire, after the wait). The reinstall
+38.14 s; RUN 5.3 s after the `LOAD` with the motor stopped 16.55 s (the wire, after the wait). The reinstall
 with the hook resident (`LOAD"MAISEYLOAD/TCM",8,1` and `RUN` again; flag 2): 3.17 s against today's 2.23
-(JiffyDOS both 4.12 against 2.96; JiffyDOS KERNAL 4.30 against 3.14). After RUN/STOP-RESTORE (flag 0):
-10.39 s against 29.74. Each leaves the install as today's; the reinstall's comparison skips the hook's LOAD
+(JiffyDOS both 4.10 against 2.96; JiffyDOS KERNAL 4.30 against 3.14, on 04de3f4). After RUN/STOP-RESTORE (flag 0):
+10.59 s against 29.76. Each leaves the install as today's; the reinstall's comparison skips the hook's LOAD
 scratch (`REC` to `BUFP`'s page, `hookcfg.inc`: what the last LOAD read; JiffyDOS both differs at `$FEE1`).
 
 **What it overwrites and needs.** `$C000-$C0F1` (the receiver: `LOAD"*",8,1` and `RUN` now changes it, today's
@@ -206,6 +207,11 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
 11. Minor: the install comparison leaves out zero page, `$0200-$02A6`, `$C000`, CIA/VIC state; the RESTORE
    test pokes `$0330-$0333` only; `HkBootMoved` covers a short chain only. **Left as test gaps.**
 12. Minor: docs drift. **Fixed** (stage.s's overwrite list; the fallback's device).
+
+**Seen on the merged tip, not the stage's:** `HkBootDrean` failed once in 4 runs on 283ab7b (27 VICE
+containers at once): the stage's install was exact (flag 0), then the hook's own `LOAD` of `MAISEYLOAD/HOOK`
+reported reason 0 and 44 blocks with wrong bytes, a silent misload. Passed on 04de3f4 and 3 reruns on
+283ab7b. The hook's bytes changed in the merge (`bus.inc`, d3e9cc9). For the hook's owner.
 
 **Not built: the LOAD autostart.** A `,8,1` file loaded at `$0302` can take IMAIN/IGONE and start itself at
 the end of the `LOAD`, without `RUN`. It saves about 0.05 s, overwrites live vectors during the `LOAD`
