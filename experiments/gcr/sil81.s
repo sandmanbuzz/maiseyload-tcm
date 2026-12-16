@@ -4,7 +4,7 @@
 ; Position independent; no cycle-exact loop, so any address will do.
 ;
 ; On the 1581 the ATN acknowledge is an enable (CIA port B bit 4), not an XOR with ATN as on the 1541
-; (the idea is Krill's, "Loader by Krill", drvslnc81, studied, not copied): with it clear and interrupts
+; (the idea is Krill's from "Loader by Krill", drvslnc81, studied, not copied): with it clear and interrupts
 ; off, nothing in the drive pulls DATA whatever ATN does, so the silencer needs no mirror loop. Port B
 ; has the 1541's layout: DATA in 0, DATA out 1, CLK in 2, CLK out 3, ATNA enable 4, ATN in 7.
 ; Start: wait for the DOS's jobs ($02-$0A, bit 7 set while pending) with interrupts on, then interrupts

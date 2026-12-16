@@ -13,7 +13,7 @@
 ; $0200 the hunt and kr's entry; $0300 the send and the command; $0400 the rest; the command at CMDB;
 ; KR_PAGE the tables, its gaps free.
 ;
-;   The loop is Krill's: Loader by Krill. Copyright 2022 Gunnar Ruthenberg. BSD-3, the full notice in
+;   Made by studying Loader by Krill. Copyright 2022 Gunnar Ruthenberg. BSD-3, the full notice in
 ;   krloop.inc and kr.s.
 .setcpu "6502X"
 .include "kr_tabs.inc"
@@ -59,8 +59,8 @@ lflag = $e9                     ; $80: the last block was read and sent (a late 
 pv    = $ea                     ; rd_perm(the last block's sector)
 zn    = $eb                     ; the density index (rd2's X)
 pdir  = $ec                     ; pst's step: 0 none, 1 in, $FF out (rd2 sets it from op)
-SSD   = 13                      ; pst: 256-cycle units from dr2's T2 restart to the second half-step (Krill's
-                                ; SINGLESTEPSPEED + 1: about 3.4 ms)
+SSD   = 13                      ; pst: 256-cycle units from dr2's T2 restart to the second half-step (based on
+                                ; Krill's SINGLESTEPSPEED + 1: about 3.4 ms)
 N3    = $40                     ; rd_perm(s) -> rd_perm(s + 3) at N3 - $20 + rd_perm(s), s 0..17
 SEED  = $a5
 RDP0  = $21                     ; rd_perm(0): 'no header', the host unperms it to 0

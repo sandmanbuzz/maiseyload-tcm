@@ -537,7 +537,7 @@ Each step ends with one hardware run as its gate, not a series of probes. A hard
 
 ## W1 measured: a sector written from host GCR (2026-11-30)
 
-`srv5` is `srv4`'s wire and states with Krill's read loop (`kr.s`, `krloop.inc`, BSD-3, "Loader by Krill"), plus a writer: 1,167 bytes, `experiments/gcr/srv5.s`.
+`srv5` is `srv4`'s wire and states with a read loop made by studying Loader by Krill (`kr.s`, `krloop.inc`, BSD-3), plus a writer: 1,167 bytes, `experiments/gcr/srv5.s`.
 
 **The protocol: two LOADs.** LOAD 1 puts the block's first 256 GCR bytes at `$0600`. LOAD 2 puts the last 69 at `$0100` (the stack page's bottom; the stack stays above `$01C0`) and jumps to `wr`. LOAD 2's frame is a READ of one sector, plus want[1], the header checksum rd_perm'd. `wr` refuses three things with the `$FF` record: a frame with the recalibrate bit, a write-protected disk (VIA2 PB4) and more than one wanted sector (it forces nwant to 1). The hunt then writes at a header only when track, sector and checksum all match: dwk byte-readies into the gap, 5 sync bytes, 325 GCR bytes, a `$55`. It turns write mode off and reads the block back with the read loop, and the host compares it. The buffers sit clear of the decode tables, so no table rebuild is needed. This departs from the plan above, as does the read-back through the decoder in place of the raw compare (fewer bytes, and the read-back's check is the decode's own).
 

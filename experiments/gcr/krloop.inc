@@ -2,7 +2,7 @@
 ; and srv5.s include it after `.org $0080`. Needs KR_PAGE and the KR_ bases (kr_tabs.inc), `dataread`
 ; (the last group's exit) and the includer's entry to jump to `readdata` with V, C and SP set as kr.s's does.
 ;
-;   Loader by Krill. Copyright 2022 Gunnar Ruthenberg.
+;   Made by studying Loader by Krill, which is Copyright 2022 Gunnar Ruthenberg.
 ;   Redistribution and use in source and binary forms, with or without modification, are permitted
 ;   provided that the following conditions are met: 1. Redistributions of source code must retain the
 ;   above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions in

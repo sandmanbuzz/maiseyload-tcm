@@ -1,13 +1,14 @@
 ; kr: read one sector, GCR decoded on the fly, with tables in one page and 59 bytes of zero page
 ; (kr_tabs.py). Lab code: entry hunts the header at `hdr` (10 raw GCR bytes, reversed), no timeouts.
 ;
-; The loop is Krill's (loader v194, src/drives/drivecode1541.s, readloop..jmp readloop11): its cycle
-; positions are his, proven on real drives at every bit rate, and at bit rate %11 its 130 cycles a group
-; have no slack. Ours differs where our output code does (kr_tabs.py): byte2 is EOR, byte3's tail is
-; LDY #K6 / LDA T7,X / CLV, and his running checksum (an XOR, meaningless under our nonlinear nibble map)
-; is padding of the same 17 cycles; the host checks the block's XOR. Entry and exit are ours.
+; The loop is based on Krill's (loader v194, src/drives/drivecode1541.s, readloop..jmp readloop11):
+; its cycle positions are his, proven on real drives at every bit rate, and at bit rate %11 its 130
+; cycles a group have no slack. Ours differs where our output code does (kr_tabs.py): byte2 is
+; EOR, byte3's tail is LDY #K6 / LDA T7,X / CLV, and his running checksum (an XOR, meaningless
+; under our nonlinear nibble map) is padding of the same 17 cycles; the host checks the block's
+; XOR. Entry and exit are ours.
 ;
-;   Loader by Krill. Copyright 2022 Gunnar Ruthenberg.
+;   Made by studying Loader by Krill, which is Copyright 2022 Gunnar Ruthenberg.
 ;   Redistribution and use in source and binary forms, with or without modification, are permitted
 ;   provided that the following conditions are met: 1. Redistributions of source code must retain the
 ;   above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions in

@@ -1,5 +1,5 @@
-"""Tables for kr.s, the compact on-the-fly GCR reader: Krill's loop shape (loader v194, drivecode1541.s;
-BSD-3, Copyright 2022 Gunnar Ruthenberg, "Loader by Krill"), our output code (gen_tabs.rd_perm).
+"""Tables for kr.s, the compact on-the-fly GCR reader: a loop shape made by studying Loader by Krill
+(loader v194, drivecode1541.s; BSD-3, Copyright 2022 Gunnar Ruthenberg), our output code (gen_tabs.rd_perm).
 
 Why his shape: at 26 cycles a byte a group is 130 cycles, and his body spends every one of them on five
 reads, four decodes, four pushes, a running checksum, the end test and the sync. Nothing we know is
