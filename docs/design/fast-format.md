@@ -109,3 +109,16 @@ What the rework does about it:
 - A disk that faults past track 26 is also formatted with the stock DOS `N0:` (and once with JiffyDOS), to tell the media from our margins.
 - The zone 0 and zone 1 tail margins are reviewed against the measured drive speed before any change to them. Today the gap values are the DOS's, not tuned.
 - The skew change (Option A, accepted 2026-12-16: format track 18 first, then 1 up to 17, then 19 up to 35; tracks 17 and 19 put sector 0 PHD ms after 18/1's end, and track 18 is interleaved 2 so 18/1 sits two slots after 18/0 and the loader's one-pass 18/0 + 18/1 read no longer loses a turn) does not change the bytes written per track. It must not reduce these margins.
+
+### Option A on hardware (2026-12-16)
+
+Physical JiffyDOS 1541 with stock ROMs in the C64 and the drive, NTSC-50, one 3M 745 disk fast-formatted before each run, DTB 44,956-byte load through the hook, window measured from the IEC trace:
+
+| Formatter | Runs (ms) | Mean |
+|---|---|---|
+| before Option A (243ad8b) | 5,554.1, 5,551.3, 5,549.3 | 5,551 |
+| Option A, PHD 110, track 18 interleave 2 (9836a19) | 5,160.5, 5,279.0, 5,293.7 | 5,244 |
+| Option A, PHD 150 | 5,299.7 | |
+| DOS `N0:` | 5,557.0, 5,496.5, 5,484.2, 5,490.6 | 5,507 |
+
+0 lost packets in every run. With Option A the step from track 18 to 17 is caught in every run (a gap of about 110 ms, then 57 ms; before Option A and on the DOS format, about 200 and 220 ms). PHD 150 costs its extra 40 ms and catches nothing more, so PHD stays 110 on this drive. The two misses left (about 165 ms and 855 ms into the load) come before the first data sector and show on every format, so they are not the formatter's. The spread between runs is mostly one gap of about 130 ms near the end of the load.
