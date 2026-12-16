@@ -94,9 +94,9 @@ class RelDisk(unittest.TestCase):
         self.assertEqual(lines[-1], b"", "a CR ends every line")
         self.assertLessEqual(max(map(len, lines)), 39)
         self.assertNotIn(b"@", t)
-        self.assertIn(b"8,174 BYTES A SECOND IN. 3,079 OUT.", t)
+        self.assertIn(b"8,174 bytes a second in. 3,079 out.", t)
         flat = b" ".join(lines)                                   # Krill's notice whole (BSD-3 condition 2)
-        self.assertIn(b"READ LOOP DERIVED FROM STUDY AND CONSULTATION OF LOADER BY KRILL WHICH IS COPYRIGHT 2022 GUNNAR RUTHENBERG, UNDER THE LICENCE BELOW. REDISTRIBUTION AND USE", flat)
+        self.assertIn(b"Read loop derived from study and consultation of Loader by Krill which is copyright 2022 Gunnar Ruthenberg, under the licence below. REDISTRIBUTION AND USE", flat)
         self.assertIn(b"EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.", flat)
 
     def test_story_refuses(self):

@@ -17,6 +17,7 @@ import reldisk  # noqa: E402
 ROUNDS = int(os.environ.get("BREADBIN_README_ROUNDS", "5"))
 SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD TEST", "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079",
         "ONFILE": "MANXLOAD/TCM"}
+LAST = [ln.rstrip() for ln in reldisk.ascii_of(reldisk.story(SUBS)).lower().split("\r") if ln.strip()][-1]
 
 
 class ReadmeStress(unittest.TestCase):
@@ -41,7 +42,7 @@ class ReadmeStress(unittest.TestCase):
                     s = v.screen()
                     if s != old:
                         old, still = s, time.time()
-                    if "for a 1541." in s.lower() and "ANY KEY" not in s:
+                    if LAST in s.lower() and "ANY KEY" not in s:
                         v.focus()                           # the last page: RUN/STOP until the clear, then let go
                         v.xdown("Escape")
                         try:

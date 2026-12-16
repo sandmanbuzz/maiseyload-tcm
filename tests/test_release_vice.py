@@ -44,6 +44,7 @@ class Release(unittest.TestCase):
         autostart."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         text = reldisk.ascii_of(reldisk.story(subs)).lower().split("\r")
+        last = [ln.rstrip() for ln in text if ln.strip()][-1]              # the last page has no prompt
         r = reldisk.hook_build()
         img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=r["prg"], readme=reldisk.typer_prg(),
                                   readme_text=reldisk.story(subs), file=self.FILE)
@@ -73,13 +74,13 @@ class Release(unittest.TestCase):
                 deadline, old = time.time() + 60, s
                 while True:                                          # another page with its prompt, or READY at the end
                     s = v.screen()                                   # (warp can type a page between two polls)
-                    if s != old and ("ANY KEY: MORE" in s or "for a 1541." in s.lower()):
+                    if s != old and ("ANY KEY: MORE" in s or last in s.lower()):
                         break
                     self.assertLess(time.time(), deadline, "no page and no READY:\n" + s)
                     time.sleep(0.5)
                 pages += 1
             print("pages", pages, file=sys.stderr)
-            for ln in (text[0], text[1], "krill which is copyright 2022 gunnar", "beat, and to everyone who ever waited", "for a 1541."):
+            for ln in (text[0], text[1], "krill which is copyright 2022 gunnar", "...and to everyone who ever waited for", last):
                 self.assertIn(ln, seen, "%r not typed" % ln)
             time.sleep(3)
             self.assertNotIn("ready.", v.screen(), "the last page left without RUN/STOP")
