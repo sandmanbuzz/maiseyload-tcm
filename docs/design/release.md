@@ -107,7 +107,7 @@ In the release (owner, 2026-12-16): the disk's first file, `MAISEYLOAD/TCM`, is 
 which pulls the 44-block hook PRG (`MAISEYLOAD/HOOK`, interleave 13, behind it) over `fastboot1541`'s two-bit
 wire and starts its installer. The -ON build stays the plain hook, KERNAL-loaded.
 
-**What it is.** `release/stage.s`, 651 bytes (3 blocks; two would need 508, so not chased): lane D's stage
+**What it is.** `release/stage.s`, 658 bytes (3 blocks; two would need 508, so not chased): lane D's stage
 (`experiments/gcr/ldb.s`, fast2.md "First stage (lane D)") cut down for this one payload, in production
 form. The timed code (the C64's `r1`, `r2` to `rts`; the whole 149-byte drive part) is byte-identical to the
 spike's, but one byte: the NTSC patch site `rbd` is `BIT $EA` (was `BIT $00`; the same 3 cycles, and NTSC
@@ -119,7 +119,9 @@ the installer, whose RTS returns through the stage's SYS to READY. `ldb.s` and `
 before and after).
 
 **`FLAG` (`$03FF`) at the installer's entry:** 0 the wire; 1 the fallback (the KERNAL's `LOAD"MAISEYLOAD/HOOK",8,1`);
-2 ILOAD hooked (the hook resident, a cartridge): that `LOAD` at once. A failed fallback: NEW and READY.
+2 ILOAD hooked (the hook resident, a cartridge): that `LOAD` at once. The fallback `LOAD`s from the current device (`$BA`),
+secondary address 1. A failed fallback: NEW, BASIC's error in direct mode (`?FILE NOT FOUND  ERROR`, no `IN 10`)
+and READY, `$2B-$32` a bare program's (`HkBootLost`).
 
 **Measured** (VICE in the container, warp, screen on, emulated seconds from the first `LOAD` to READY after
 the install, less VICE's typing of `RUN`; `experiments/gcr/test_hkboot.py`, tip 04de3f4).
@@ -153,7 +155,7 @@ with the hook resident (`LOAD"MAISEYLOAD/TCM",8,1` and `RUN` again; flag 2): 3.1
 10.39 s against 29.74. Each leaves the install as today's; the reinstall's comparison skips the hook's LOAD
 scratch (`REC` to `BUFP`'s page, `hookcfg.inc`: what the last LOAD read; JiffyDOS both differs at `$FEE1`).
 
-**What it overwrites and needs.** `$C000-$C0EE` (the receiver: `LOAD"*",8,1` and `RUN` now changes it, today's
+**What it overwrites and needs.** `$C000-$C0F1` (the receiver: `LOAD"*",8,1` and `RUN` now changes it, today's
 disk did not), `$07FF` (sprite 7's pointer), `$02`, `$FB-$FE`, `$03FF`, `$0800`, up to 253 bytes past the
 hook's end, CIA 2's timer A latch (`$DD0E` left `$08`); in the drive, buffers 0 and 2 (`$0300`, `$0500`),
 `$06/$07`, `$F9`. The wire's contracts: device 8 alone on the bus, no sprites, YSCROLL 3, no NMI (RESTORE)
@@ -170,9 +172,40 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
   5 runs of 5, `tests.test_release_vice` with `BREADBIN_CI_JIFFY_PARTS=both` or `kernel`. The same `LOAD` as the
   first one through the hook is fast, and another file (`MANXLOAD/TCM`) after it is fast. For the hook's owner.
 - Any hooked ILOAD (a cartridge, a wedge) is handed over as faster, not measured.
-- The README's credits say `fastboot1541` is in the standalone LD only; it is now in the release disk's first
-  file (Michael Steil, credited in `release/stage.s`). The README memory line may need `$C000-$C0EE`. The
+- The README credits neither `fastboot1541` nor Michael Steil; his wire is now the release disk's first
+  file (credited in `release/stage.s`; his licence asks for credit). The README memory line may need `$C000-$C0F1`. The
   release owner's text.
+
+**Hostile review** (2026-12-16, on 04de3f4; fixed in the commit after it):
+
+1. Blocker: the wire is unproven on hardware, and an 8-bit XOR is its only guard against a systematic timing
+   slip (NTSC margin 0.1-0.3 us, VICE-fitted). **Left: hardware gate.** The bench worker runs PAL and NTSC on
+   the physical 1541 and the Ultimate's drive A before the tag; a wrong-byte class shows as flag 1 every time.
+2. Major: the release VICE test is red with the JiffyDOS KERNAL. **Left, with evidence:** the decline is the
+   hook's (reason 10, after its own `LOAD` of `MAISEYLOAD/HOOK`), bytes exact; the stage is not running then
+   (5 of 5 runs; the same `LOAD` first through the hook is fast; `MANXLOAD/TCM` after the hook is fast). No
+   `--no-stage` control of that exact sequence exists (that disk has no 3-block file). For the hook's owner.
+3. Major: only the first file copied: a silent failure, `$2D-$32` left at END. **Fixed:** a failed fallback
+   now NEWs and prints BASIC's error in direct mode (`HkBootLost`). Its time (a foreign chain, up to 8.8 s,
+   then the KERNAL's search) stays.
+4. Major: Steil's wire ships without a credit on the disk; release.md misstated the README. **Fixed the
+   misstatement; the credit is the owner's** (README text is out of this lane's scope).
+5. Minor: `cmd`'s error path left its return address on the stack, so a fallback that then succeeded would
+   RTS into the hook's bytes. **Fixed** (`cf`). Not exercised by a test (needs a drive that fails LISTEN and
+   then answers the `LOAD`).
+6. Minor: the signature covers `$D586` only, not `$E9AE`. **Left as a risk:** no ROM known to differ there
+   (the JiffyDOS 1541 ROM passes and runs the wire); a second M-R costs ~20 bytes.
+7. Minor: a ~0.2 ms race after an 8.8 s read can leave the drive part on the bus. **Left as a risk.**
+8. Minor: "device 8 alone" is a contract, not a check. **Left as a risk;** other devices do not drive the
+   lines without ATN; the XOR stays the guard.
+9. Minor: `$C000` is overwritten before the ILOAD test. **Rebutted:** the flag-2 hand-over runs `tl`, which
+   lives in the receiver; listed under "What it overwrites".
+10. Minor: some fallbacks are untested (`$BA` not 8, OPEN/CHKIN/CHKOUT errors, the jumper and 8.8 s
+   timeouts, a long chain, faults under NTSC or JiffyDOS). **Left;** tested: signature, XOR, a moved hook,
+   idle motor, reinstall, RESTORE, a lost hook.
+11. Minor: the install comparison leaves out zero page, `$0200-$02A6`, `$C000`, CIA/VIC state; the RESTORE
+   test pokes `$0330-$0333` only; `HkBootMoved` covers a short chain only. **Left as test gaps.**
+12. Minor: docs drift. **Fixed** (stage.s's overwrite list; the fallback's device).
 
 **Not built: the LOAD autostart.** A `,8,1` file loaded at `$0302` can take IMAIN/IGONE and start itself at
 the end of the `LOAD`, without `RUN`. It saves about 0.05 s, overwrites live vectors during the `LOAD`

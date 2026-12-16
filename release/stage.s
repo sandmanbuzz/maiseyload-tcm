@@ -16,10 +16,10 @@
 ; KERNAL's LOAD"HNAME",dev,1), 2 ILOAD hooked (the hook, a cartridge): its LOAD at once. Fallback on: the
 ; device not 8; the drive's ROM at $D586 not the 1541's (before any M-W); no command channel; the drive part
 ; not starting (0.73 s); a block's link late (8.8 s: spin-up, retries) or a byte (0.73 s); the chain not HB
-; blocks; the XOR not CK (a disk rewritten after the build). A failed fallback: NEW and READY.
+; blocks; the XOR not CK (a disk rewritten after the build). A failed fallback: NEW and BASIC's error (?FILE NOT FOUND and the like).
 ; Contracts: device 8 alone on the bus (the drive part checks its jumpers: the ready test reads all of
-; $1800); YSCROLL 3, no sprites, no NMI during the transfer (IRQs off ~6 s). Overwrites $C000-$C0EE (the
-; receiver), $02, $FB-$FE, $03FF, $07FF, CIA 2 timer A's latch; BASIC's $2D-$32 = END, as a LOAD of the hook
+; $1800); YSCROLL 3, no sprites, no NMI during the transfer (IRQs off ~6 s). Overwrites $C000-$C0F1 (the
+; receiver), $02, $FB-$FE, $03FF, $07FF-$0800, up to 253 bytes past END, CIA 2 timer A's latch; BASIC's $2D-$32 = END, as a LOAD of the hook
 ; leaves them. Drive: buffers 0 and 2, $06/$07, $F9. Ours, public domain, but the wire (see above).
 .setcpu "6502"
 .include "stagecfg.inc"         ; reldisk: T0, S0 (the hook's first block), HN, HB (its blocks), CK, END, SIG0..2, HNAME
@@ -138,6 +138,9 @@ m2:     lda drvi,y
         jsr cmd
         jsr CLRCHN              ; the M-E runs after this UNLISTEN; no ATN from here on
         jmp RCV
+cf:     pla                     ; cmd's error: its return address off, so the installer's RTS finds the SYS's
+        pla
+        bcs fb
 ; cmd: CHKOUT 15, cms from X up to A (not included); the fallback on an error.
 cmd:    sta fl
         txa
@@ -145,7 +148,7 @@ cmd:    sta fl
         ldx #15
         jsr CHKOUT
         pla
-        bcs fb
+        bcs cf
         tax
 c1:     lda cms,x
         jsr CHROUT
@@ -242,10 +245,12 @@ tl:     lda #0                  ; main's fallbacks come in here, FLAG set
         lda #0
         jsr LOAD
         bcc go
-        lda #0                  ; NEW: what is at $0801 is a part of the hook
-        sta $0801
-        sta $0802
-        jmp ($a002)
+        sta fl                  ; the KERNAL's error: NEW (what is at $0801 is a part of the hook; $2D-$32 back),
+        jsr $a644               ; direct mode (no IN 10: the line is gone), then BASIC's LOAD error: ?FILE NOT
+        ldx #$ff                ; FOUND, ?DEVICE NOT PRESENT, BREAK
+        stx $3a
+        lda fl
+        jmp $e0f9
 go:     jmp ENT
 r1:     lda $d012               ; no badline within the byte: not on a line 2 mod 8 at 50 and on
         cmp #50

@@ -399,6 +399,49 @@ class HkBootMoved(HkBoot):
     PLAIN = False
 
 
+class HkBootLost(HkBoot):
+    """Only the stage copied (the hook's name not on the disk) and the wire refused (the signature): the
+    KERNAL's LOAD fails, so NEW, BASIC's ?FILE NOT FOUND in direct mode and READY, $2B-$2E a bare program's."""
+    FAULT = {"sig": b"\xa9\x80\xd1"}
+
+    def test_vs_today(self):
+        img, ents, info = self.disk(True)
+        img = bytearray(img)
+        name = reldisk.pet(HOOK).ljust(16, b"\xa0")
+        i = img.index(name)
+        img[i + len(HOOK) - 1] ^= 1                         # MAISEYLOAD/HOOK becomes MAISEYLOAD/HOOJ
+        path = os.path.join(ROOT, "build", "hkb_lost.d64")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(img)
+        m = Mon(path, self.EXTRA)
+        try:
+            m.cmd("break exec 080d")
+            self.step(m, self.WAIT, "the RUN")
+            m.cmd("del")
+            m.cmd("break exec e0f9")
+            self.step(m, self.WAIT, "BASIC's LOAD error")
+            m.cmd("del")
+            m.cmd("break exec a483")
+            self.step(m, self.WAIT, "READY")
+            m.cmd("del")
+            scr = m.mem(0x0400, 1000)
+            vars_ = m.mem(0x002b, 8).hex()
+            prog = m.mem(0x0801, 2).hex()
+            curl = m.mem(0x003a, 1)[0]
+            flag = m.mem(reldisk.STFLAG, 1)[0]
+        finally:
+            m.close()
+        text = "".join(chr(c + 64) if 1 <= c <= 26 else chr(c) if 32 <= c < 64 else "." for c in scr)
+        print("hkboot HkBootLost: flag %d, $2B-$32 %s, $0801 %s, $3A %02x" % (flag, vars_, prog, curl), file=sys.stderr)
+        self.assertEqual(flag, 1)
+        self.assertIn("?FILE NOT FOUND  ERROR", text)
+        self.assertNotIn("ERROR IN", text)
+        self.assertEqual(prog, "0000")
+        self.assertEqual(vars_[:8], "01080308", "$2B-$2E: TXTTAB $0801, VARTAB $0803")
+        self.assertEqual(curl, 0xff, "direct mode")
+
+
 class HkBootIdle(HkBoot):
     IDLE = True
     FASTER = False
