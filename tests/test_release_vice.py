@@ -257,8 +257,8 @@ class Release(unittest.TestCase):
                 v._cmd("bank cpu")
                 v._cmd("x")
                 print("reload %s: rst %d, nacc %d of %d blocks" % (again, rst, nacc, n2), file=sys.stderr)
-                self.assertEqual((rst, nacc), (0, n2), "%s: not fast through the hook" % again)
                 self.assertEqual(bytes(v.mem(0x0801, 0x0801 + len(data) - 3)), data[2:], "%s: the bytes" % again)
+                self.assertEqual((rst, nacc), (0, n2), "%s: not fast through the hook" % again)
 
 
 if __name__ == "__main__":
