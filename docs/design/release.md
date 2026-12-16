@@ -173,9 +173,7 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
   5 runs of 5, `tests.test_release_vice` with `BREADBIN_CI_JIFFY_PARTS=both` or `kernel`. The same `LOAD` as the
   first one through the hook is fast, and another file (`MANXLOAD/TCM`) after it is fast. For the hook's owner.
 - Any hooked ILOAD (a cartridge, a wedge) is handed over as faster, not measured.
-- The README credits neither `fastboot1541` nor Michael Steil; his wire is now the release disk's first
-  file (credited in `release/stage.s`; his licence asks for credit). The README memory line may need `$C000-$C0F1`. The
-  release owner's text.
+- The README memory line may need `$C000-$C0F1`. The release owner's text.
 
 **Hostile review** (2026-12-16, on 04de3f4; fixed in the commit after it):
 
@@ -189,8 +187,8 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
 3. Major: only the first file copied: a silent failure, `$2D-$32` left at END. **Fixed:** a failed fallback
    now NEWs and prints BASIC's error in direct mode (`HkBootLost`). Its time (a foreign chain, up to 8.8 s,
    then the KERNAL's search) stays.
-4. Major: Steil's wire ships without a credit on the disk; release.md misstated the README. **Fixed the
-   misstatement; the credit is the owner's** (README text is out of this lane's scope).
+4. Major: Steil's wire ships without a credit on the disk. **Rebutted:** `release/readme.txt` credits it
+   ("THE BOOT STAGE'S TWO-BIT WIRE IS MICHAEL STEIL'S FASTBOOT1541.", 483eea2); `release/stage.s` too.
 5. Minor: `cmd`'s error path left its return address on the stack, so a fallback that then succeeded would
    RTS into the hook's bytes. **Fixed** (`cf`). Not exercised by a test (needs a drive that fails LISTEN and
    then answers the `LOAD`).
