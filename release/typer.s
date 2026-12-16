@@ -1,7 +1,8 @@
 ; typer.s: the release disk's README reader (tools/reldisk.py typer_prg). LOAD"README",8 and RUN: it types
 ; README TEXT (a SEQ file on the device it was loaded from) a character at a time, a screen a page; a key
 ; turns the page, SHIFT types at full speed, RUN/STOP leaves. KERNAL calls only, so it runs with the hook
-; installed or not. Ours, public domain. Its font is Hoshi (release/hoshi.png, CC0; docs/design/release.md),
+; installed or not; on its way out, on a 1541 only, an M-R and an M-W (LOAD"*" is the first file again).
+; Ours, public domain. Its font is Hoshi (release/hoshi.png, CC0; docs/design/release.md),
 ; the lower/upper set copied to $3000 with its reverse at $3400; leaving gives the ROM's lower/upper set back.
 CHROUT  = $ffd2
 CHRIN   = $ffcf

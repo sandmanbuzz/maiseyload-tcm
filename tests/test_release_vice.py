@@ -39,15 +39,22 @@ class Release(unittest.TestCase):
 
     def test_readme(self):
         """LOAD"README",8 and RUN with the hook installed: the typer types README TEXT a page at a time, a key
-        turns the page, and it ends at READY with the hook still in."""
+        turns the page, and it ends at READY with the hook still in, and still fast: the typer's M-W into a
+        1541 (its last-LOAD track) leaves the resident drive code alone. LOAD"*",8,1 and RUN typed, not VICE's
+        autostart."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         text = reldisk.ascii_of(reldisk.story(subs)).lower().split("\r")
-        img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
-                               readme_text=reldisk.story(subs), file=self.FILE)
+        r = reldisk.hook_build()
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=r["prg"], readme=reldisk.typer_prg(),
+                                  readme_text=reldisk.story(subs), file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)
-        with Vice(path) as v:
+        with Vice(path, boot_device=None) as v:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"*",8,1\n')
+            v.wait_for("ready.", timeout=60, after='"*",8,1')
+            v.type("run\n")
             v.wait_for("ready.", timeout=60, after="run")
             v.type('load"readme",8\n')
             v.wait_for("ready.", timeout=60, after='"readme",8')
@@ -77,6 +84,14 @@ class Release(unittest.TestCase):
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost")
             self.assertEqual(v.mem(0xd018, 0xd018)[0] & 0xfe, 0x16, "the ROM's lower/upper set back")
+            n = [n for _, n, name in ents if name == self.HOOK.encode()][0]
+            self.poke_rst(v, r["labels"])
+            v.type('?chr$(147)\nload"%s",8\n' % self.HOOK.lower())
+            v.wait_for("ready.", timeout=60, after='"%s",8' % self.HOOK.lower())
+            rst, nacc = self.rst_nacc(v, r["labels"])
+            print("%s after the typer: rst %d, nacc %d of %d blocks" % (self.HOOK, rst, nacc, n), file=sys.stderr)
+            self.assertEqual(bytes(v.mem(0x0801, 0x0801 + len(r["prg"]) - 3)), r["prg"][2:], "the LOAD after the typer")
+            self.assertEqual((rst, nacc), (0, n), "the LOAD after the typer was not fast")
 
     def test_readme_last_page(self):
         """A text of exactly two pages: the last line fills the second page, and the typer ends at READY
