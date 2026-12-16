@@ -17,7 +17,7 @@ HOOK_SWAP_STEPS (run.sh passes HOOK_*) pick another walk; the gate runs seed 1.
 
 Every LOAD: the destination filled with $A5 first, $0801 holding 00 00 (BASIC's relink writes nothing),
 then the exact bytes, the end address ($AE/$AF), ST and the hook's rst: 0 (fast) for every LOAD the hook
-takes, $EE (untouched) for "$", 9 or 0 for a stopped one. Every SAVE: through the hook's fast path (the ROM's
+takes ($0340, in the cassette buffer, too), $EE (untouched) for "$", 9 or 0 for a stopped one. Every SAVE: through the hook's fast path (the ROM's
 ISAVE, sorig, counted at $03E0).
 
     tools/ci/run.sh test-only T="tests.test_swap_vice"
@@ -152,7 +152,7 @@ class Sess:
             self.v._cmd(c)
         self.v._cmd("x")
 
-    def load(self, spell, name, stop=False):
+    def load(self, spell, name, stop=False, rst_want=None):
         """LOAD spell,8,1 that must give the current disk's file name: its bytes, end, ST, and rst FAST
         (a stop: rst STOP, or FAST if the LOAD ended first). Returns the rst."""
         v, L = self.v, self.L
@@ -191,9 +191,9 @@ class Sess:
         self.t.assertEqual(sum(a != b for a, b in zip(got, want[2:])), 0, "the bytes, " + ctx)
         self.t.assertEqual(ae | af << 8, end, "the end address, " + ctx)
         self.t.assertEqual(st & 0xBF, 0, "ST, " + ctx)
-        # ld.s refuses a load address below $0400 (r7: "the KERNAL's tables, the stack, zero page"):
-        # the ROM loads it, at ROM speed. Documented, reported; anything else must be fast.
-        self.t.assertEqual(rst, 7 if la < 0x0400 else FAST, "rst, " + ctx)
+        # ld.s refuses a load address below $033C (r7: zero page, the stack, the KERNAL's tables, the hook's
+        # own stub) and an end past $D000: the ROM loads those, at ROM speed. Anything else must be fast.
+        self.t.assertEqual(rst, (7 if la < 0x033C or end > 0xD000 else FAST) if rst_want is None else rst_want, "rst, " + ctx)
         return rst
 
     def star(self, spell="*"):

@@ -12,6 +12,9 @@ REC   = $fd92                   ; h4's records, 5 a block, 22 at most
 DEST  = $fe                     ; the block's page
 BUFP  = DEST * 256
 IMGB  = $d000                   ; boot.s, then srv5's record stream, under I/O
+LOWEST = $033c                  ; and starts here or above: past the stub's variables ($0334-$033B). The cassette
+                                ; buffer and up is the caller's; below, a file lands on the stub or the vectors
+                                ; while they run, so the ROM loads it (rst 7; an autostart's own LOAD does)
 STUB  = $02a7                   ; the ILOAD stub and the KERNAL trampoline ($02A7-$02FF)
 SIG0  = $b4                     ; the resident part's first two bytes, checked by the stub
 SIG1  = $d1

@@ -33,6 +33,7 @@ BLK   = BUFP
         .include "hookcfg.inc"
 .else
 LIMIT = RBASE                   ; a fast load ends below this
+LOWEST = $0400                  ; and starts here or above (tramp and BENCH's log are below)
 UT1   = $ca00                   ; h4 sn's tables, built at run time (mkut)
 UT2   = $cb00
 UT3   = $cc00
@@ -817,7 +818,7 @@ rf1:    lda lbad
         beq rf2
         lda jmx
         cmp nn
-        bcc r7                  ; the directory's count does not fit below the resident part
+        bcc r7                  ; the directory's count does not fit below the resident part (jmx)
 rf2:    jsr plan
         lda wcnt
         beq r8
@@ -835,9 +836,9 @@ rf2:    jsr plan
         bne rf1
         jmp rok
 r4:     lda #4                  ; MAXT commands on a track without the walk moving
-        jmp fback
+        .byte $2c               ; (BIT $07A9)
 r7:     lda #7                  ; the load address or the size: not for the fast path
-        jmp fback
+        .byte $2c               ; (BIT $08A9)
 r8:     lda #8                  ; the chain is broken (a loop, a link off the disk), or nothing to ask
         jmp fback
 
@@ -1462,34 +1463,42 @@ fa9:    ldx BLK,y
         sta BLK + 3
 lf1:
 .endif
-        lda BLK + 3
-        cmp #$04
-        bcc fbad                ; below $0400: the KERNAL's tables, the stack, zero page
-        lda BLK + 2
-        clc
-        adc #<252
-        tax
-        lda BLK + 3
-        adc #0
-        cmp #>LIMIT
-        bcs fbad                ; block 0 must fit below the resident part
         lda BLK + 2
         sta ldl
-        sec
-        sbc #4
-        sta lm4l
+        cmp #<LOWEST
         lda BLK + 3
         sta ldh
+        sbc #>LOWEST
+        bcc fbad                ; below LOWEST: zero page, the stack, the KERNAL's tables (HOOK: and the stub)
+        lda ldl
+        sbc #4                  ; (C set)
+        sta lm4l
+        lda ldh
         sbc #0
         sta lm4h
-        lda #<(LIMIT + 2)       ; jmx: blocks j < jmx fit whole (LOAD - 2 + 254 (j + 1) <= LIMIT)
+        ldx #255                ; block 0's last byte (LOAD - 4 + 255, or + d1 when it is the last block too)
+        lda BLK
+        bne fa9a
+        ldx BLK + 1
+fa9a:   txa
+        clc
+        adc lm4l
+        lda lm4h
+        adc #0
+        cmp #>LIMIT
+        bcs fbad                ; block 0 must end below the resident part
+        lda #<(LIMIT + 2)       ; jmx: blocks j < jmx fit whole (LOAD - 2 + 254 (j + 1) <= LIMIT), the file's
         sec
         sbc ldl
         sta w0
         lda #>(LIMIT + 2)
         sbc ldh
         sta w1
+.ifdef HOOK
+        ldx #1                  ; (HOOK: and one more, the last block: only its bytes up to d1 are stored, and
+.else                           ; rok checks the end they give against LIMIT)
         ldx #0
+.endif
 fa10:   lda w0
         sec
         sbc #254
@@ -1932,7 +1941,7 @@ ldl:    .byte 0
 ldh:    .byte 0
 lm4l:   .byte 0                 ; LOAD - 4
 lm4h:   .byte 0
-jmx:    .byte 0                 ; blocks that fit below RBASE
+jmx:    .byte 0                 ; blocks that fit below LIMIT (HOOK: + 1)
 lbad:   .byte 0
 eb:     .byte 0
 el:     .byte 0
@@ -1974,7 +1983,8 @@ l1:     .res 21
 .ifdef HOOK
         .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
 .ifndef H81
-        .res 12                 ; hdir's -12 (c6fa70f) given back: qstub where 86b1f17 had it (hookcold.s)
+        .res 4                  ; hdir's -12 (c6fa70f) given back, less fb0's and r4's +8: qstub where 86b1f17
+                                ; had it (hookcold.s)
 .endif
 .endif
         .include "ldres.inc"    ; ldtool.py: perm, qframe and qstub (QUIT: quit5.s), pat (the name, $A0 padded)
