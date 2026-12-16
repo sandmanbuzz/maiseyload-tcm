@@ -38,8 +38,11 @@ def pc(out):
     return int(PROMPT.search(out).group(1), 16)
 
 
+RAM = ("-raminitrandomchance", "0")     # no random bits in RAM at power-on: unwritten RAM compares equal
+
+
 class HkBoot(unittest.TestCase):
-    EXTRA = ()
+    EXTRA = RAM
     HZ = 985248.0
     FAULT = {}
     FLAG = 0                # the stage's fallback flag ($02A7) at the installer's entry
@@ -54,6 +57,10 @@ class HkBoot(unittest.TestCase):
         cls.reldisk = reldisk
         cls.hook = reldisk.hook_build()
         cls.on = reldisk.hook_prg(scron=True)
+
+    def regions(self):
+        """REGIONS and the hook PRG at $0801 (its installer keeps its own variables there)."""
+        return REGIONS + ((0x0801, 0x0801 + len(self.hook["prg"]) - 3),)
 
     def disk(self, staged):
         info = {}
@@ -125,8 +132,7 @@ class HkBoot(unittest.TestCase):
             t["t_ready"] = m.sw()
             m.cmd("del")
             m.cmd("bank ram")
-            t["inst"] = {a: m.mem(a, b - a + 1) for a, b in REGIONS}
-            t["prg"] = m.mem(0x0801, len(prg) - 2) == prg[2:]
+            t["inst"] = {a: m.mem(a, b - a + 1) for a, b in self.regions()}   # $0801 up: the installer keeps
             t["vars"] = m.mem(0x002b, 8).hex()
             # a LOAD of the hook's file through the installed hook (,8: to $0801), fast and exact
             m.cmd("> %04x ee" % L["rst"])
@@ -156,7 +162,6 @@ class HkBoot(unittest.TestCase):
             inst = t.pop("inst")
             print("hkboot %s %s: %s" % (self.__class__.__name__, tag, {k: (round(sec(v), 3) if k.startswith("t_") else v)
                                                                        for k, v in t.items()}), file=sys.stderr)
-            self.assertTrue(t["prg"], "%s: the hook PRG at $0801 after the install" % tag)
             self.assertEqual(t["rst"], 0, "%s: the reload declined (reason %d)" % (tag, t["rst"]))
             self.assertEqual(t["nacc"], t["blocks"], "%s: the reload's walk" % tag)
             self.assertTrue(t["reload"], "%s: the reload's bytes" % tag)
@@ -183,16 +188,21 @@ class HkBoot(unittest.TestCase):
         a, b = sec(o["t_ready"] - (o["t_run"] - o["t_load"])), sec(n["t_ready"] - (n["t_run"] - n["t_load"]))
         print("hkboot %s: today %.3f s, staged %.3f s, saved %.3f s (%.2fx)" % (self.__class__.__name__, a, b, a - b, a / b),
               file=sys.stderr)
-        for (lo, hi) in REGIONS:
+        for (lo, hi) in self.regions():
             x, y = res["today"][1][lo], res["staged"][1][lo]
-            diff = [lo + i for i in range(len(x)) if x[i] != y[i]]
+            frm = self.hook["labels"]["frm"]       # the installer's frame measure: a few cycles of jitter
+            diff = [lo + i for i in range(len(x)) if x[i] != y[i] and lo + i not in (frm, frm + 1)]
+            for d in diff:
+                near = max(((a, k) for k, a in self.hook["labels"].items() if a <= d), default=(0, "?"))
+                print("hkboot diff %04x (%s+%d): today %02x staged %02x" % (d, near[1], d - near[0], x[d - lo], y[d - lo]),
+                      file=sys.stderr)
             self.assertEqual(diff, [], "the installs differ at %s" % " ".join("%04x" % d for d in diff[:16]))
         if self.FASTER and "jiffy" not in os.environ.get("BREADBIN_VICE_ARGS", "").lower():
             self.assertLess(b, a)
 
 
 class HkBootNtsc(HkBoot):
-    EXTRA = ("-ntsc",)
+    EXTRA = RAM + ("-ntsc",)
     HZ = 1022727.0
 
 
