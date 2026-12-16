@@ -142,6 +142,79 @@ class RelDisk(unittest.TestCase):
         self.assertIn(b"M-W\x7e\x00\x01\x00", p, "the typer clears the DOS's last-LOAD track")
         self.assertLess(len(p), 254 * 6)
 
+    def test_hook_builds(self):
+        """The product hook and its screen-on build: two different PRGs at $0801, each the size its blocks
+        say. No hash pinned: the hook changes under fixes; a swap or a mix-up is what is caught here."""
+        h, on = reldisk.hook_prg(), reldisk.hook_prg(scron=True)
+        self.assertEqual((h[:2], on[:2]), (b"\x01\x08", b"\x01\x08"))
+        self.assertNotEqual(h, on, "the screen-on build is the hook itself")
+        self.assertEqual(h, reldisk.hook_prg(), "the hook's build is not deterministic")
+        for p in (h, on):
+            self.assertIn(b"\x9e2061\x00", p[:16], "the installer's SYS")
+
+    def run_main(self, *args):
+        """main() into a temporary D64: (exit code, its JSON, the image)."""
+        import contextlib
+        import io
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "r.d64")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = reldisk.main(["--out", out, *args])
+            img = open(out, "rb").read() if os.path.exists(out) else None
+        return rc, json.loads(buf.getvalue()), img
+
+    def test_main_stage_and_on(self):
+        """The CLI as the release builds it: the stage first, --prg as MAISEYLOAD/HOOK at interleave 13,
+        --on-prg as MANXLOAD/TCM with its note under it, the build line; each file's bytes under its own
+        name (a --prg/--on-prg swap fails here), the stage's chain T/S that of the hook it was built for."""
+        import tempfile
+        hook = b"\x01\x08" + bytes([0x11]) * 2538                # 2,540 bytes: 10 blocks
+        on = b"\x01\x08" + bytes([0x22]) * 1268                  # 1,270 bytes: 5 blocks
+        with tempfile.TemporaryDirectory() as tmp:
+            hp, op = os.path.join(tmp, "h.prg"), os.path.join(tmp, "o.prg")
+            open(hp, "wb").write(hook)
+            open(op, "wb").write(on)
+            rc, js, img = self.run_main("--name", "MAISEYLOAD", "--file", "MAISEYLOAD/TCM", "--build", "BUILD 1E3F",
+                                        "--prg", hp, "--on-file", "MANXLOAD/TCM", "--on-prg", op, "--on-note", "MANX: SCREEN ON")
+        self.assertEqual(rc, 0, js)
+        self.assertEqual([e[0] for e in js["entries"]], ["PRG", "PRG", "PRG", "DEL<", "DEL<"])
+        self.assertEqual([e[2] for e in js["entries"]], ["MAISEYLOAD/TCM", "MAISEYLOAD/HOOK", "MANXLOAD/TCM", "MANX: SCREEN ON", "BUILD 1E3F"])
+        self.assertEqual([e[1] for e in js["entries"]], [3, 10, 5, 0, 0])
+        img = bytearray(img)
+        self.assertEqual(d64lay.validate(img), [])
+        hc, hd = d64lay.chain_of(img, b"MAISEYLOAD/HOOK")
+        self.assertEqual(hd, hook, "--prg is not MAISEYLOAD/HOOK")
+        self.assertEqual(d64lay.chain_of(img, b"MANXLOAD/TCM")[1], on, "--on-prg is not MANXLOAD/TCM")
+        self.assertEqual(hc[1], (hc[0][0], hc[0][1] + reldisk.HOOKIL), "interleave 13")
+        st = d64lay.chain_of(img, b"MAISEYLOAD/TCM")[1]
+        info = {}
+        reldisk.build("MAISEYLOAD", "BUILD 1E3F", hook, file="MAISEYLOAD/TCM", hook="MAISEYLOAD/HOOK",
+                      on=("MANXLOAD/TCM", on, "MANX: SCREEN ON"), info=info)
+        self.assertEqual(st, info["stage"], "the CLI's stage is not build()'s for this hook")
+        self.assertEqual(info["chain"], hc)
+
+    def test_main_default_prgs(self):
+        """Without --prg and --on-prg the CLI builds both from this tree: the hook under MAISEYLOAD/HOOK, the
+        screen-on build under --on-file, not the other way round."""
+        rc, js, img = self.run_main("--name", "MAISEYLOAD", "--file", "MAISEYLOAD/TCM", "--build", "B",
+                                    "--on-file", "MANXLOAD/TCM")
+        self.assertEqual(rc, 0, js)
+        img = bytearray(img)
+        self.assertEqual(d64lay.chain_of(img, b"MAISEYLOAD/HOOK")[1], reldisk.hook_prg())
+        self.assertEqual(d64lay.chain_of(img, b"MANXLOAD/TCM")[1], reldisk.hook_prg(scron=True))
+        n = -(-(len(reldisk.hook_prg())) // 254)
+        self.assertEqual(js["entries"][1], ["PRG", n, "MAISEYLOAD/HOOK"])
+
+    def test_main_refuses(self):
+        for args in (("--on-prg", "x.prg"), ("--on-note", "N"), ("--story",), ("--story", "--ratio", "20", "--load", "1")):
+            rc, js, img = self.run_main("--name", "Z", "--build", "B", "--prg", "/dev/null", *args)
+            self.assertEqual(rc, 1, args)
+            self.assertIn("error", js)
+            self.assertIsNone(img)
+
     def test_names_refused(self):
         for bad in ("A" * 17, "lower", "/\\_/\\", "Q\"", "{A0}", "^", "_"):
             with self.assertRaises(ValueError, msg=bad):
