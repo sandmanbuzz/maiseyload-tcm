@@ -52,6 +52,7 @@ class HkBoot(unittest.TestCase):
     FASTER = True           # staged must beat today (stock KERNAL; a fault or a delay is not timed)
     WAIT = 120
     AGAIN = False           # then the reinstall with the hook in (HkBootAgain)
+    RESTORE = False         # the reinstall after RESTOR's vectors (HkBootRestore)
     DIAG = False           # print which check the reinstall's stage stops at
 
     @classmethod
@@ -83,6 +84,21 @@ class HkBoot(unittest.TestCase):
             except Exception as e:     # diagnostics only
                 print("hkboot diag failed: %r" % e, file=sys.stderr)
             self.fail("timed out: " + what)
+
+    def reload(self, m, t, p, L, prg, staged):
+        """A LOAD of the hook's file through the installed hook (,8: to $0801), fast and exact; bank ram on entry."""
+        m.cmd("> %04x ee" % L["rst"])
+        m.cmd("> 0801 00 00 00")
+        m.cmd("bank cpu")
+        m.cmd('keybuf load\\x22%s\\x22,8\\x0d' % (HOOK if staged else FILE).lower())
+        m.cmd("break exec a483")
+        self.step(m, self.WAIT, "READY after the reload")
+        m.cmd("del")
+        m.cmd("bank ram")
+        t[p + "rst"] = m.mem(L["rst"], 1)[0]
+        t[p + "nacc"] = m.mem(L["nacc"], 1)[0]
+        m.cmd("bank cpu")
+        t[p + "reload"] = m.mem(0x0801, len(prg) - 2) == prg[2:]
 
     def run_one(self, tag, staged):
         img, ents, info = self.disk(staged)
@@ -137,23 +153,13 @@ class HkBoot(unittest.TestCase):
             m.cmd("bank ram")
             t["inst"] = {a: m.mem(a, b - a + 1) for a, b in self.regions()}   # $0801 up: the installer keeps
             t["vars"] = m.mem(0x002b, 8).hex()
-            # a LOAD of the hook's file through the installed hook (,8: to $0801), fast and exact
-            m.cmd("> %04x ee" % L["rst"])
-            m.cmd("> 0801 00 00 00")
-            m.cmd("bank cpu")
-            m.cmd('keybuf load\\x22%s\\x22,8\\x0d' % (HOOK if staged else FILE).lower())
-            m.cmd("break exec a483")
-            self.step(m, self.WAIT, "READY after the reload")
-            m.cmd("del")
-            m.cmd("bank ram")
-            t["rst"] = m.mem(L["rst"], 1)[0]
-            t["nacc"] = m.mem(L["nacc"], 1)[0]
-            m.cmd("bank cpu")
-            t["reload"] = m.mem(0x0801, len(prg) - 2) == prg[2:]
+            self.reload(m, t, "", L, prg, staged)
             t["iload"] = m.mem(0x0330, 2).hex()
             t["blocks"] = [n for _, n, nm in ents if nm == (HOOK if staged else FILE).encode()][0]
             t["stage_blocks"] = [n for _, n, nm in ents if nm == FILE.encode()][0]
             if self.AGAIN:      # the README's reinstall: LOAD"MAISEYLOAD/TCM",8,1 and RUN with the hook in
+                if self.RESTORE:    # or after RUN/STOP-RESTORE: RESTOR's ILOAD/ISAVE, the hook's QUIT-reset DOS
+                    m.cmd("> 0330 a5 f4 ed f5")
                 m.cmd("break exec ffd5")
                 m.cmd('keybuf load\\x22%s\\x22,8,1\\x0d' % FILE.lower())
                 self.step(m, self.WAIT, "the second LOAD")
@@ -212,7 +218,8 @@ class HkBoot(unittest.TestCase):
                 m.cmd("del")
                 m.cmd("bank ram")
                 t["inst2"] = {a: m.mem(a, b - a + 1) for a, b in self.regions()}
-                m.cmd("bank cpu")
+                t["vars2"] = m.mem(0x002b, 8).hex()
+                self.reload(m, t, "a_", L, prg, staged)
         finally:
             m.close()
         return t, info
@@ -234,6 +241,9 @@ class HkBoot(unittest.TestCase):
                 self.assertTrue(t["at_inst"], "the hook PRG at the installer's entry")
             if staged and self.AGAIN:
                 self.assertEqual(t["a_flag"], self.FLAG2, "the reinstall's fallback flag")
+            if self.AGAIN:
+                self.assertEqual((t["a_rst"], t["a_nacc"], t["a_reload"]), (0, t["blocks"], True),
+                                 "%s: the reload after the reinstall" % tag)
             res[tag] = (t, inst, inst2)
         n = res["staged"][0]
         print("hkboot %s staged: stage %d blocks, hook %d blocks; LOAD to READY %.3f s, RUN (typed) %.3f s, "
@@ -247,6 +257,8 @@ class HkBoot(unittest.TestCase):
             return
         o = res["today"][0]
         self.assertEqual(n["vars"], o["vars"], "BASIC's pointers $2B-$32 after the install")
+        if self.AGAIN:
+            self.assertEqual(n["vars2"], o["vars2"], "BASIC's pointers $2B-$32 after the reinstall")
         print("hkboot %s today: hook %d blocks; LOAD to READY %.3f s, RUN (typed) %.3f s, install to READY %.3f s; "
               "LOAD to installed %.3f s, without the RUN's typing %.3f s" % (
                   self.__class__.__name__, o["blocks"], sec(o["t_load"]), sec(o["t_run"] - o["t_load"]),
@@ -289,6 +301,13 @@ class HkBootAgain(HkBoot):
     AGAIN = True
     FASTER = False
     FLAG2 = 2               # LOAD hooked: the stage hands the hook's LOAD of the payload over at once
+
+
+class HkBootRestore(HkBootAgain):
+    """The reinstall after RUN/STOP-RESTORE (hookins.s's header): ILOAD the ROM's again, the drive's DOS reset
+    by the hook's QUIT; the stage's KERNAL LOAD initialises it, the wire runs."""
+    RESTORE = True
+    FLAG2 = 0
 
 
 class HkBootSig(HkBoot):

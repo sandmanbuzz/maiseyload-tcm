@@ -139,12 +139,20 @@ the motor stopped (the fast path, 16.6 s with the wait). The reinstall with the 
 (`LOAD"MAISEYLOAD/TCM",8,1` and `RUN` again): the hook loads the stage, the stage hands over to the hook's
 `LOAD` of the payload, 2.97 s against today's 2.23 s (JiffyDOS both: 3.90 against 2.96). Before that
 hand-over the stage's wire failed there: the hook's QUIT leaves the DOS with master ID 0, every job read
-fails, and the XOR caught it after 6 s; a stage `FLAG` on `$02A7` also broke the live stub.
+fails, and the XOR caught it after 6 s; a stage `FLAG` on `$02A7` also broke the live stub. The reinstall
+after RUN/STOP-RESTORE (ILOAD the ROM's again, the DOS reset by the hook's last QUIT): the stage's KERNAL
+`LOAD` initialises the DOS and the wire runs (flag 0), 10.59 s against today's 29.78. After both
+reinstalls a `LOAD` through the hook is exact and `$2B-$32` equal today's.
 
 **What it overwrites and needs.** `$C000-$C0F8` (the receiver), `$07FF` (sprite 7's pointer), `$02`,
-`$FB-$FE`, `$03FF`, `$0800`, up to 253 bytes past the hook's end, CIA 2's timer A latch; in the drive,
-buffers 0 and 2 (`$0300`, `$0500`). The wire's contracts: device 8 alone on the bus, no sprites, YSCROLL 3,
+`$FB-$FE`, `$03FF`, `$0800`, up to 253 bytes past the hook's end, CIA 2's timer A latch (and `$DD0E` left
+`$08`); in the drive, buffers 0 and 2 (`$0300`, `$0500`), `$06/$07`, `$F9`. The wire's contracts: device 8 alone on the bus, no sprites, YSCROLL 3,
 no NMI (RESTORE) during the transfer, interrupts off for about 6 s (the jiffy clock stops).
+
+**Risks left.** The stage holds the hook's first track and sector: a file copy of the two files to another
+disk falls back (a wrong chain or XOR) after the transfer, about 38 s. Any hooked ILOAD (a cartridge, a
+wedge) is handed over as faster, not measured. The stage's failure path (the hook's file missing) leaves
+`$0801` empty, `$2D-$32` at the hook's end and no error message (lane D's path, with END further out).
 
 **Not built: the LOAD autostart.** A `,8,1` file loaded at `$0302` can take IMAIN/IGONE and start itself at
 the end of the `LOAD`, without `RUN`. It saves about 0.05 s, overwrites live vectors during the `LOAD`
