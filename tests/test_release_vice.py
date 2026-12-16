@@ -32,10 +32,10 @@ class Release(unittest.TestCase):
     def test_screen_on(self):
         """The screen-on build as a user picks it: LOAD"MANXLOAD/TCM",8,1 by hand (it is second), RUN, then
         the same LOAD again through it."""
-        on = reldisk.hook_build(scron=True)
-        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), file=self.FILE,
+        on, res = reldisk.hook_build(scron=True), reldisk.hook_build()
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=res["prg"], file=self.FILE,
                                   on=(self.ON, on["prg"], self.NOTE))
-        self.run_disk(img, ents, self.ON, on, first=self.ON.lower())
+        self.run_disk(img, ents, self.ON, on, first=self.ON.lower(), first_r=res, hand=True, again=self.FILE)
 
     def test_readme(self):
         """LOAD"README",8 and RUN with the hook installed: the typer types README TEXT a page at a time, a key
@@ -240,10 +240,28 @@ class Release(unittest.TestCase):
             self.assertEqual(after, before, "V changed the directory or the blocks free")
             self.assertEqual(len(before), len(ents) + 2, "header, entries, blocks free")
 
-    def run_disk(self, img, ents, reload, r, first=None, again=None):
+    @staticmethod
+    def poke_rst(v, L):
+        v._cmd("bank ram")                                  # rst and nacc are under the KERNAL ROM
+        v._cmd("> %04x ee" % L["rst"])
+        v._cmd("bank cpu")
+        v._cmd("x")
+
+    @staticmethod
+    def rst_nacc(v, L):
+        v._cmd("bank ram")
+        rst, = v.mem(L["rst"], L["rst"])
+        nacc, = v.mem(L["nacc"], L["nacc"])
+        v._cmd("bank cpu")
+        v._cmd("x")
+        return rst, nacc
+
+    def run_disk(self, img, ents, reload, r, first=None, again=None, first_r=None, hand=False):
         """r: the build installed last (its prg is what reload names; its labels say whether the reload was
         fast: rst 0 and every block taken, not a quiet decline to the ROM's LOAD, which is byte-exact too).
-        again: another file to LOAD through the hook after it (fast and the file's bytes)."""
+        again: another file to LOAD through the hook after it (fast and the file's bytes).
+        first_r: the build the stage installed (the RES hook): first's LOAD through it is checked the same
+        way, its bytes before its RUN. hand: LOAD"*",8,1 and RUN typed, not VICE's autostart."""
         prg, L = r["prg"], r["labels"]
         nblk = [n for _, n, name in ents if name == reload.encode("latin-1")]
         self.assertEqual(len(nblk), 1, "%r not on the disk" % reload)
@@ -252,11 +270,24 @@ class Release(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(img)
-        with Vice(path) as v:                                   # autostart: LOAD"*",8,1 and RUN
+        with Vice(path, boot_device=None if hand else 8) as v:  # autostart: LOAD"*",8,1 and RUN
+            if hand:
+                v.wait_for("ready.", timeout=60)
+                v.type('load"*",8,1\n')
+                v.wait_for("ready.", timeout=60, after='"*",8,1')
+                v.type("run\n")
             v.wait_for("ready.", timeout=60, after="run")
             if first:                                           # then the one asked for, by hand
+                if first_r:
+                    self.poke_rst(v, first_r["labels"])
                 v.type('load"%s",8,1\n' % first)
                 v.wait_for("ready.", timeout=60, after='"%s",8,1' % first)
+                if first_r:
+                    rst, nacc = self.rst_nacc(v, first_r["labels"])
+                    n1 = [n for _, n, name in ents if name == first.upper().encode("latin-1")][0]
+                    print("%s through the stage's hook: rst %d, nacc %d of %d blocks" % (first, rst, nacc, n1), file=sys.stderr)
+                    self.assertEqual(bytes(v.mem(0x0801, 0x0801 + len(prg) - 3)), prg[2:], "%s: the bytes" % first)
+                    self.assertEqual((rst, nacc), (0, n1), "%s: not fast through the stage's hook" % first)
                 v.type("run\n")
                 v.wait_for("ready.", timeout=60, after="run")
             lo, hi = v.mem(0x0330, 0x0331)
