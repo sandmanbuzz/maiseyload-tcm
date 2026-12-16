@@ -1449,7 +1449,7 @@ Built in the lab tree (28b193b to d7d67d2). LOAD's read phase only; SAVE, the di
 - *The drive* (srv5's `sgo`, `g0`, `sl4`) sends a block as two passes of 128 bytes and the last four bytes. Each pass starts with a four-edge ATN synchronisation, then a bit pair every 8 cycles: 32 cycles a byte, its GCR still raw. 8.9 ms a block with the syncs and the turnaround.
 - *The host* (h4.s, `BST`) reads a byte and pushes it: the buffer is the stack page, saved around the LOAD. Screen, sprites and IRQs are off (the owner allows a blanked loader). The block is decoded from `$0100` afterwards, while the drive reads the next.
 - *Drift* is what limits a pass: 128 bytes is 4 ms, in which a crystal 100 ppm off the other's moves 0.4 µs. The sampling point against the pair's window: 0.52 µs late at worst and 3.99 early on PAL, 0.69 and 3.53 on NTSC (the read gaps are patched, as before).
-- *A bad byte is a rejected block,* never a wrong one: header checksum, block checksum and chain link are checked as before. 24 rejects end in the ROM's LOAD. An NMI in a block spoils it on purpose (`nmf`).
+- *A bad byte is a rejected block,* but not always (see "PAL-N" below: two bytes wrong with one mask pass the XOR): header checksum, block checksum and chain link are checked as before. 24 rejects end in the ROM's LOAD. An NMI in a block spoils it on purpose (`nmf`).
 
 **The interleave.** LOAD predicts a track's chain from the DOS's rules; a wrong guess costs a command, and at two revolutions a track a command is a third of it. Two faults showed in whole-disk loads (the fourth file 5,176 B/s, the others 7,050 to 7,650):
 - A file whose first block is alone on its track left LOAD guessing 10 for the next. It now starts at 6 (SAVE's, JiffyDOS's 1541's), and a track's first pair is tried as the last K, 6, 10, then the smallest.
@@ -1473,6 +1473,14 @@ The fourth file lies on tracks 25 to 35, where a revolution holds 17 or 18 block
 At b2a20f5: 8,174 B/s (JiffyDOS KERNAL, NTSC-50), 8,028 (PAL), 8,325 (stock KERNAL, NTSC-50), SAVE 3,038 to 3,079, 0 bad bytes.
 
 **Not measured:** the NTSC clock and a JiffyDOS drive ROM on hardware with this build (both pass in VICE); other makes of 1541.
+
+### PAL-N: a silent misload, declined (2026-12-16)
+
+On a Drean (PAL-N, 1.0234 MHz, `$4F38` cycles a frame) the hook took NTSC's read timing, and its reloads misloaded silently in VICE: `test_hkhammer.Drean` failed in 8 sessions of 8, within 3 reloads each, where PAL and NTSC were clean over 150 each. Every misload was two bytes at in-block offsets 127 and 131, the end of the first 32-pass segment, wrong by one mask (`$10`, `$40`, `$50`), which the block's XOR cancels: rst 0, every block taken, wrong bytes. The likely cause (not proven by a falsifying run) is drift: at 136 cycles a pass the host is about 0.115 µs early against the drive's 133 µs, about 3.7 µs over a segment (NTSC about 0.7, PAL about 1.3).
+
+**Decision (owner, 2026-12-16):** PAL-N is unsupported in this release. The installer's `clock` returns C set for a frame's high byte of `$4E` or more, and the installer then leaves ILOAD and ISAVE as found: LOAD and SAVE are the ROM's, slow and exact (`HkBootDrean`, `test_hkhammer.Drean`). The resident bytes did not change.
+
+**Tracked, not committed to:** (b) a PAL-N read timing of its own (a third patch mode, or a cycle within each segment), proven by the hammer; (c) a block check that two equal errors cannot cancel (a sum with carry or a rotating XOR, on both sides), since the XOR is blind to any timing slip that repeats in one read slot, on any clock.
 
 ## A screen-on build: design notes (2026-12-11, not built)
 
