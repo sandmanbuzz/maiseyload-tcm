@@ -1944,8 +1944,10 @@ el:     .byte 0
 fend:   .word 0
 ncm:    .byte 0                 ; commands on trk since the walk last moved
 kv:     .byte 0
+.ifndef HOOK                     ; (HOOK: hookdat.s)
 dsv:    .byte 0
 mcnt:   .byte 0
+.endif
 stf:    .byte 0                 ; block N - 1 in the stash: its index on the track + 1
 pstf:   .byte 0                 ; bit 7: the next command asks for the pre-step
 pix:    .byte 0
@@ -1973,6 +1975,9 @@ us:     .res 21
 tu:     .res 21
 l0:     .res 21
 l1:     .res 21
+.endif
+.ifdef HOOK
+        .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
 .endif
         .include "ldres.inc"    ; ldtool.py: perm, qframe and qstub (QUIT: quit5.s), pat (the name, $A0 padded)
 .ifdef HOOK

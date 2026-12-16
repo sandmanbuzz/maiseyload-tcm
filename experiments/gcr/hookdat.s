@@ -28,5 +28,7 @@ hst:    .byte 0                 ; bit 7 clear: a name of "*" (hm5; h7e)
 hd11:   .byte 0
 hd15:   .byte 0
 hvec:   .res 6
+dsv:    .byte 0                 ; ld.s's (tuc, mkut, plan): here, they keep qstub in place (hookcold.s)
+mcnt:   .byte 0
 hdate:
 .assert hdate - hdats = HDATN, error, "hookdat: HDATN is not its size"

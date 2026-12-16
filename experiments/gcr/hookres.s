@@ -698,25 +698,6 @@ h7e:    bit hst
         jmp kcmd
 .endif
 
-; hstop (cmd's): RUN/STOP between commands, read from the keyboard (IRQs are off): QUIT, the state back,
-; the DOS back, and BREAK as the ROM's ILOAD answers it (C set, A 0; the keyboard buffer emptied)
-hstop:  lda $dc01
-        bpl hst1
-        rts
-hst1:    ldx hsp
-        txs
-        lda #9                  ; rst 9: RUN/STOP
-        sta rst
-        jsr quit
-        jsr hrest
-        jsr dwait
-        lda #0
-        sta $c6
-        lda #0
-        sec
-        clv
-        jmp hout
-
 ; rok: every block in: the end, QUIT, the state back, the DOS back, LOADING, and the ROM's answer
 rok:    ldx #4
         jsr snap                ; tr: every block read
@@ -816,31 +797,6 @@ ho2:    lda hvec,x
         ldy bn
         pla
         plp
-        rts
-
-; hrest: the KERNAL's state back: CIA 1 timer A (the jiffy IRQ; h4 ran both timers from $FFFF) from the latch
-; IOINIT sets and the control registers as they were (force load), the bus port, IRQs still off
-hrest:  sei
-        lda $02a6
-        beq hr1
-        lda #$25                ; PAL: $4025
-        ldx #$40
-        bne hr2
-hr1:    lda #$95                ; NTSC: $4295
-        ldx #$42
-hr2:    sta $dc04
-        stx $dc05
-        lda hcra
-        ora #$10
-        sta $dc0e
-        lda hcrb
-        and #$ef
-        sta $dc0f
-        lda $dc0d
-        lda sdd00
-        sta $dd00
-        lda sdd02
-        sta $dd02
         rts
 
 .ifdef RES
