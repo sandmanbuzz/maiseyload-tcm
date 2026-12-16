@@ -859,18 +859,49 @@ pu1:    lda (ptr),y
         bne pu1
 pu2:    rts
 
-ask:    jsr puts                ; prompt, then one line of input into buf, its length in blen
-        ldy #0
-as1:    jsr CHRIN
+ask:    jsr puts                ; prompt, then one line of input into buf, its length in blen. Our own editor, not
+        ldy #0                  ; CHRIN's screen editor: only printable keys, DEL and RETURN, so HOME, CLR and the
+as0:    sty blen                ; cursor keys cannot move the input off its line
+        lda #0
+        sta $cc                 ; the cursor blinks while we wait
+as1:    jsr GETIN
+        beq as1
+        ldx #1
+        stx $cc                 ; no more blinking; put back the character under the cursor if it shows reversed
+        ldx $cf
+        beq as3
+        pha
+        lda #0
+        sta $cf
+        ldy $d3
+        lda $ce
+        sta ($d1),y
+        lda $0287
+        sta ($f3),y
+        pla
+as3:    ldy blen
         cmp #13
         beq as2
-        cpy #16
-        bcs as1
+        cmp #$14                ; DEL
+        bne as4
+        tya
+        beq as0
+        dey
+        lda #$14
+        bne as5
+as4:    cpy #16
+        bcs as0
+        cmp #$22                ; no quote: it would put the editor in quote mode
+        beq as0
+        cmp #$20
+        bcc as0
+        cmp #$60
+        bcs as0
         sta buf,y
         iny
-        bne as1
-as2:    sty blen
-        lda #13
+as5:    jsr CHROUT
+        jmp as0
+as2:    lda #13
         jmp CHROUT
 
 hex:    pha                     ; a as two hex digits and a space

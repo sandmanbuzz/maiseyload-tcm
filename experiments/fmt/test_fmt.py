@@ -368,3 +368,45 @@ class R1(unittest.TestCase):
             for t, (r, st, revs, rpm) in self.measure(extra).items():
                 self.assertEqual((r, st, revs), (1, 1, 4), (extra, t))
                 self.assertAlmostEqual(rpm, want, delta=0.5, msg=(extra, t))
+
+
+class E10(unittest.TestCase):
+    """The prompts take only printable keys, DEL and RETURN: HOME, CLR, the cursor keys and a quote cannot move or
+    corrupt the input line (owner, 2026-12-16: HOME left the user unsure where to type)."""
+    def test_prompt_keys(self):
+        import subprocess
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        im = os.path.join(dlab.BUILD, "fmt_e10.g64")
+        if os.path.exists(im):
+            os.unlink(im)
+        subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        before = open(im, "rb").read()
+        v = Vice(im, warp=True, boot_device=None)
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            v.wait_for("device", timeout=30)
+            v.type("\n")
+            v.wait_for("name?", timeout=30)
+            v._cmd("keybuf \\x13\\x91\\x93hel\\x22")   # HOME, cursor up, CLR, then a quote among the letters
+            v._cmd("x", wait=0.25)
+            v._cmd("keybuf lox\\x14\\x0d")              # a stray x, DEL, RETURN
+            v._cmd("x", wait=0.25)
+            v.wait_for("id (", timeout=30)
+            v.type("ab\n")
+            v.wait_for("(y/n)", timeout=30)
+            v.type("n")
+            v.wait_for("ready.", timeout=30, after="(y/n)")
+            lines = [l for l in v.screen_lines() if l.strip()]
+            print("E10: screen: %s" % lines, file=sys.stderr)
+        finally:
+            v.close()
+        self.assertIn("name? hello", [l.strip() for l in lines])
+        self.assertIn("id (blank: quick)? ab", [l.strip() for l in lines])
+        self.assertEqual(lines[0].strip(), "fast format")
+        self.assertEqual(open(im, "rb").read(), before)
