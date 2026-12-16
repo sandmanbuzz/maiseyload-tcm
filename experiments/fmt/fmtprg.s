@@ -477,8 +477,16 @@ full:
         lda #1                  ; bump: the DOS sets its current track (the job code of E1)
         ldx #$c0
         jsr job
-        ldx #1
+        ldx #18                 ; track 18 first, then 1-17 and 19-35: 17 and 19 phase their sector 0 against 18's
 tk:     stx trk
+        lda #0                  ; the drive's phase byte: the stepper direction to 18, or 0
+        cpx #17
+        bne tp1
+        lda #1
+tp1:    cpx #19
+        bne tp2
+        lda #$ff
+tp2:    sta phs
         clc
         ldx prow
         ldy pcol
@@ -501,8 +509,27 @@ tk1:    jsr STOP
         jmp stopd
 tk2:
         ldx trk
+        cpx #18
+        bne tn1
+        lda #0                  ; 18/0's header, as the drive built it, kept at $06d8 for the phase
+        sta maddr
+        lda #6
+        sta maddr+1
+        jsr mr
+        lda #$d8
+        sta maddr
+        lda #<rbuf
+        sta ptr2
+        lda #>rbuf
+        sta ptr2+1
+        lda #5
+        jsr mw
+        ldx #0
+tn1:    inx
+        cpx #18
+        bne tn2
         inx
-        cpx #36
+tn2:    cpx #36
         bcc tk
 ; the DOS's own ID, then the quick N0: for BAM and directory
         lda #$12
@@ -671,10 +698,10 @@ up5:    lda rem
 
 job:    sta jt                  ; a = track, x = job code; returns the DOS status in a (1 = ok)
         stx jc
-        lda #0                  ; sector: $ff for the formatter, which echoes its track over it
+        lda #0                  ; sector: the phase byte for the formatter, which echoes its track over it
         cpx #$e0
         bne jq
-        lda #$ff
+        lda phs
 jq:     sta jt+1
         jsr post
         lda #64                 ; no bus traffic while the job runs inside the drive's IRQ
@@ -934,6 +961,7 @@ hd1:    .byte $28, 3, $44, 0
 hd2:    .byte $28, 2, $44, $bb
 zero:   .res 32
 retry:  .byte 0
+phs:    .byte 0
 rbuf:   .res 8
 name:   .res 16
 buf:    .res 48
