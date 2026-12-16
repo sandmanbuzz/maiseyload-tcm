@@ -1569,3 +1569,71 @@ SAVE 1,850 B/s; on the stock ROM SAVE is 600 B/s and the burst LOAD wedges (no r
 5,838 B/s bar, so the product hook keeps declining a 1581 (rst 12, the ROM LOAD: stock speed, correct). The burst
 stays in the H81 build, gated by VICE with both ROMs (test_load81). A real 1581 gets re-tested when one turns up.
 Reading the trace: a hook burst has the PC in $E0xx-$E6xx; the ROM path shows PC $EDxx-$EExx with no ATN edges.
+
+## The lover pass (2026-12-16, on the release candidate b92da65)
+
+A second pair of eyes over the whole hook before the tag, VICE only. Three changes to the hook, each its own
+commit, and what was looked at and left.
+
+**1. SAVE into a DOS fresh from its reset** (`sv.s`, `v_m1`; dd5bed2).
+- *The defect.* After a LOAD through the hook srv5 hands the drive back by the DOS's reset (`hand`), so the SAVE
+  that follows meets a DOS that has searched nothing yet. Its first file search tries drive 1 once (the
+  disk-change flag `$1D` is set after a reset). The attempt takes a buffer for drive 1's BAM (`$AD`), fails
+  (`$0F`) and leaves it. `v_m0` makes exactly that buffer takeable, but runs before the OPEN, when it does not
+  exist yet. Under the original 1541 ROM's code, which JiffyDOS's 1541 ROM carries, the write channel then kept
+  off it as before `v_m0`: the CLOSE read drive 0's BAM into buffer 1 (`$024F` `$EA`), the gate refused every
+  later SAVE until the next LOAD, and a SAVE that needed a new directory sector got 70 on its OPEN, went to the
+  ROM and left a block taken in the BAM.
+- *Seen:* VICE, JiffyDOS drive ROM: LOAD, SAVE, SAVE: the second SAVE the ROM's (`tests.test_swap_vice.Walk`
+  seed 1 found it). Nine files with a LOAD before each: the eighth the ROM's, 17/15 taken and in no file.
+- *The fix.* `v_m1` (the M-E before the OPEN) tells the DOS there is no drive 1: `$1D` bit 0 cleared, and
+  "not ready" where each ROM reads it. That is `$FF,X` with X 1: the 1541-II ROM reads `$0100`; the original
+  ROM and JiffyDOS read `$00`, since zero page indexing wraps, and `$00` is job 0's slot. `INC $00` keeps it
+  a status (0 to `$0F`), never 0 and never a job. This is the state the stock DOS reaches by itself after its
+  one failed attempt. Seven bytes, the last free ones of that M-E (41 at most).
+- *Tests:* `tests/test_save_fresh_vice.py` (`SaveFresh`, and `SaveFreshOn` for the screen-on build, which
+  QUITs after every LOAD and so meets the fresh DOS as well). Without the fix both tests fail on the JiffyDOS
+  drive ROM.
+
+**2. The fast path's edges** (`ld.s` `fb0`, `rf1`; `hookres.s` `rok`; f0a470d). Two quiet fallbacks to the ROM
+(rst 7) for files the fast path can hold.
+- *From `$033C`.* The floor was `$0400`. The hook's own RAM ends at `$033B`, and nothing of ours uses the
+  cassette buffer, so a file there loads fast now. Below `$033C` stays the ROM's: such a file lands on the
+  stub or the vectors while they run (an autostart file's own LOAD has to be the ROM's).
+- *Up to `$D000`, whatever the last block's length.* The size rule wanted room for every block whole, so a file
+  that ended within 253 bytes of `$D000` went to the ROM: `$C000-$CFFF`, or 128 bytes at `$CF80`. Only the
+  bytes up to the last block's d1 are ever stored (block N − 1 waits in the stash; a one-block file is
+  written up to d1). `jmx` allows one block more, and `rok` checks the real end before the stash is copied;
+  past `$D000` it is rst 7 as before, nothing stored past the limit. LD (no `HOOK`) keeps the old rule.
+- *Tests:* `tests/test_edges_vice.py` (`Edges`, `EdgesOn`): eleven files at the edges.
+
+**3. No 18/0** (`ld.s` `hdir`, `idck`, `rd1`; 74b1d30).
+- Since c6fa70f nothing of 18/0's contents was used; its header's checksum gave the disk's ID. Every header
+  gives it. `idck` takes the ID from the first directory block the first command read (18/1, asked alone)
+  and checks every directory block against it as before (a disagreement: rst 10).
+- *Why it was slow.* 18/0 and 18/1 are neighbours, and a block's send is longer than the gap between two
+  sectors, so the pair never came in one pass.
+- *What 18/0 seemed to give.* Its link (18/1) looked like proof that the head is on track 18. The drive gives
+  that proof for every block: srv5 decodes each header's track and takes no block of another track (`cmp
+  trkp`). The DOS itself does not read 18/0's link: its search starts at 18/1.
+- *Measured* (VICE, stock PAL, emulated ms from the stub's entry to BASIC's READY, the same LOADs before and
+  after): 4 blocks with srv5 resident 1,174 to 652; 140 blocks 5,447 to 4,780 and 5,407 to 5,015; `"*"` 1,359
+  to 889. DTB 1.1 (VICE, `tools/ci/run.sh dtb`): PAL LOAD 8,325 to 8,645 B/s (5.4 to 5.2 s), NTSC 8,482 to
+  8,645 (5.3 to 5.2 s); SAVE 3,122 both. DTB's clock ticks in tenths of a second, so its LOAD figure moves in
+  steps of about 160 B/s. Not measured on hardware.
+- *Size.* 74 bytes of resident code gone (71 without `BST`). They are held as a pad before `ldres.inc`, so
+  `qstub` keeps its address and the QUIT send its page crossings.
+
+**Looked at and left.**
+- *The bus scan* (`hbus`, about 78 ms of every LOAD): it is the "never break" rule, kept.
+- *`mkut` on every LOAD* (52 ms; with srv5 resident only UT1 can be stale, 13 ms): a validity flag would save
+  about 39 ms a LOAD. It also is the quiet time srv5's deaf state needs after the probe. Not built.
+- *Block 0 read alone* (about 130 ms): with SA 0 (`LOAD"X",8`) the address is the caller's and known before
+  the first command, so the first command could ask the whole first track. It means block 0's bookkeeping
+  out of `acc` (which may not JSR under `BST`). Not built.
+- *A block off the PRG* (43 to 42 blocks needs −141 bytes): 78 are the pad above (code from `hookres.s` can
+  move before `ldres.inc`, as `hookcold.s` did), about 37 are in the installer (the vectors written into the
+  stub's image before the copy, the RG 15 guard), 26 more would have to be found. Not built: the gain is one
+  block of 43.
+- *A directory count that is not the chain's length* (rst 8, the ROM's LOAD): some hand-edited directories
+  have one. The count is what keeps another file's block out, so it stays.
