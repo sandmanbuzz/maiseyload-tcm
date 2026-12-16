@@ -531,12 +531,7 @@ pn:     lda #0                  ; bit 4 set (every host before this): none
         cmdm
 hfin:   sta $7c                 ; A 1: the ATN the IRQ would have flagged
         sta $0255               ; the M-E in the command buffer: the DOS's loop runs it first
-        lda VIA2                ; the stepper on phase 0: the DOS's init keeps the head there, so it may
-        and #3                  ; know the track (quit5's rule, without its phase-2 step); else 0, it
-        bne hf1                 ; reads a header
-        lda #9
-        sta $22
-hf1:    lda #0
+        lda #0                  ; $22 stays 0 (hz): the next LOAD's kboot sends I0, the DOS reads a header
         tax
         jmp ht0
 .else
