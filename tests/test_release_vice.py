@@ -208,7 +208,7 @@ class Release(unittest.TestCase):
             v.type('2 data"s0:in memory*","s0:*"\nrun\n')
             s = v.wait_for("s: ", timeout=120, after="run")
             deadline = time.time() + 60
-            while s.split("run")[-1].count("s: ") < 2 and time.time() < deadline:
+            while "ready." not in s.split("run")[-1] and time.time() < deadline:   # both lines whole
                 time.sleep(0.5)
                 s = v.screen()
             print(s, file=sys.stderr)
