@@ -176,6 +176,7 @@ def peek_ram(v, start, end):
 
 MONITOR_BEFORE_SAVE = []
 KEEP = []
+IEC = []        # --iec DIR: the LOAD's IEC trace and the memory images it needs (tools/iecvice.py)
 
 
 def benchmark(v, op, timeout):
@@ -259,7 +260,56 @@ def check_minimums(result, min_load_bps=None, min_save_bps=None):
     return all(item["passed"] for item in checks.values())
 
 
-def run_one(std, loader, install, timeout, allow_stock_load=False, allow_stock_save=False):
+def iec_arm(v, std, scout=False):
+    """For the LOAD: the memory both CPUs can run (DIR/mem-STD-*.bin), an exec tracepoint on every
+    instruction there or in DIR/sites-STD-scout.json that stores to the bus ports (iecvice), and store
+    tracepoints on the ports to check them against. scout: the store tracepoints alone. Returns the list
+    that collects what the monitor prints from here."""
+    import iecvice
+    d = IEC[0]
+    raw = []
+    if not scout:
+        parts = {"c64ram": ("bank ram", "0000 ffff"), "c64rom": ("bank rom", "e000 ffff"),
+                 "drvram": ("bank cpu", "8:0000 8:07ff"), "drvrom": ("bank cpu", "8:c000 8:ffff")}
+        for name, (bank, rng) in parts.items():
+            v._cmd(bank)
+            v._cmd(f'bsave "{os.path.join(d, f"mem-{std}-{name}.bin")}" 0 {rng}', wait=0.5)
+        v._cmd("bank cpu")
+        sites = iecvice.sites({n: open(os.path.join(d, f"mem-{std}-{n}.bin"), "rb").read() for n in parts})
+        with open(os.path.join(d, f"sites-{std}-scout.json")) as f:
+            sites += json.load(f)
+        with open(os.path.join(d, f"sites-{std}.json"), "w") as f:
+            json.dump(sites, f)
+        for side, pc in sorted({(x["side"], x["pc"]) for x in sites}):
+            v._cmd(f"tr exec {'8:' if side == '8' else ''}{pc:04x}")
+        print(f"iec: {len(sites)} store sites", file=sys.stderr)
+    cmd1 = v._cmd
+    def tee(c, *a, **k):
+        got = cmd1(c, *a, **k)
+        raw.append(got)
+        return got
+    v._cmd = tee
+    for c in ("trace store dd00 dd02", "trace store 8:1800 8:1802",       # the bus
+              "trace store d020"):          # DTB's border: on and off around its timer window (iecvice marks)
+        print(v._cmd(c).strip(), file=sys.stderr)
+    return raw
+
+
+def iec_dump(v, raw, std, op, scout=False):
+    """Write what the monitor printed since iec_arm to DIR/iec-STD-OP.txt.gz; scout: only the stores
+    it saw, as sites, to DIR/sites-STD-scout.json (the drive code the loader uploads during the LOAD)."""
+    import gzip
+    import iecvice
+    if scout:
+        with open(os.path.join(IEC[0], f"sites-{std}-scout.json"), "w") as f:
+            json.dump(iecvice.harvest("".join(raw)), f)
+    else:
+        with gzip.open(os.path.join(IEC[0], f"iec-{std}-{op}.txt.gz"), "wt", encoding="utf-8") as f:
+            f.write("".join(raw))
+    raw.clear()
+
+
+def run_one(std, loader, install, timeout, allow_stock_load=False, allow_stock_save=False, scout=False):
     with tempfile.TemporaryDirectory(prefix="dtb") as work:
         boot, blank = build_images(work, loader)
         extra = [f"-{std}", "-drive8type", "1541", "-drive8truedrive", "+virtualdev8"]
@@ -333,8 +383,13 @@ def run_one(std, loader, install, timeout, allow_stock_load=False, allow_stock_s
             v._cmd("bank ram")
             v._cmd(f"fill {DATA_START:04x} {DATA_END - 1:04x} ee")
             v._cmd("bank cpu")
+            if IEC:
+                raw = iec_arm(v, std, scout)
             v._cmd("x")
             out["load"] = benchmark(v, "load", timeout)
+            if IEC:
+                v._cmd("", wait=1.0)
+                iec_dump(v, raw, std, "load", scout)
             check_clock(v, hz, "LOAD")
             after_load = vectors(v)
             if loader and after_load != active_vectors:
@@ -370,11 +425,13 @@ def main(argv=None):
                    help="fail if measured SAVE throughput is below this floor")
     r.add_argument("--timeout", type=int, default=600, help="host seconds per step")
     r.add_argument("--keep", help="a directory to copy the benchmark's disk into after the run (debugging)")
+    r.add_argument("--iec", help="a directory for the IEC trace of the LOAD: two runs, the first untraced (tools/iecvice.py)")
     r.add_argument("--monitor", action="append", default=[],
                    help="a VICE monitor command sent just before the SAVE (debugging; repeatable)")
     a = ap.parse_args(argv)
     MONITOR_BEFORE_SAVE[:] = getattr(a, "monitor", [])
     KEEP[:] = [a.keep] if getattr(a, "keep", None) else []
+    IEC[:] = [a.iec] if getattr(a, "iec", None) else []
     for name in ("min_load_bps", "min_save_bps"):
         value = getattr(a, name, None)
         if value is not None and value <= 0:
@@ -386,10 +443,14 @@ def main(argv=None):
         ap.error("--install and --allow-stock-* need --loader")
     if any(len(line) > 39 for line in a.install or []):
         ap.error("--install lines must fit one screen line (39 characters)")
-    ok = True
+    ok, install = True, a.install or ['load"loader",8,1', "run"]
     for std in a.std or ["pal", "ntsc"]:
         try:
-            res = run_one(std, a.loader, a.install or ['load"loader",8,1', "run"], a.timeout,
+            if IEC and not os.path.exists(os.path.join(IEC[0], f"sites-{std}-scout.json")):
+                print("iec: a run with the store tracepoints alone first, for the drive code the loader uploads", file=sys.stderr)
+                run_one(std, a.loader, install, a.timeout,
+                        a.allow_stock_load, a.allow_stock_save, scout=True)
+            res = run_one(std, a.loader, install, a.timeout,
                           a.allow_stock_load, a.allow_stock_save)
             good = res["load_verified"] and res["save_verified"]
             if good:    # a floor is not "passed" by a transfer that moved the wrong bytes

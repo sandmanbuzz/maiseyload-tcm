@@ -91,6 +91,12 @@ def main(argv=None):
                 u.reboot()
                 time.sleep(loadkit.REBOOT)
             out, code = measure(u, a), 0
+            try:                # firmware identity only: hostname, unique id and MACs stay out of the output
+                info = u.info()
+                out["firmware"] = {k: info.get(k) for k in ("product", "firmware_version", "git_commit_hash",
+                                                            "fpga_version", "core_version")}
+            except (ultimate.UltimateError, OSError, AttributeError) as e:
+                out["firmware"] = {"error": str(e)}
         finally:
             if not loadkit.restore(u, saved, lambda m: print(m, file=sys.stderr), time.sleep):
                 code = 2
