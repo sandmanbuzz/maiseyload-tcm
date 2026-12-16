@@ -47,7 +47,8 @@ ent:    sei
         jsr icp
         inc $01
 .ifndef NOSAVE
-        ldx #0                  ; the SAVE's M-E tails above the resident part (sv.s): SVXN, 256 to 512
+.ifdef RES
+        ldx #0                  ; v_sto and the SAVE's M-E tails above the resident part (sv.s): SVXN, 256 to 512
 is5:    lda svxsrc,x
         sta SVX,x
         lda svxsrc + SVXN - 256,x
@@ -55,6 +56,14 @@ is5:    lda svxsrc,x
         inx
         bne is5
 .assert SVXN >= 256 && SVXN <= 512, error, "hook: is5's copy"
+.else
+        ldx #<SVXN              ; v_sto above the resident part (sv.s; the M-E tails are with the SAVE's code)
+is5:    lda svxsrc - 1,x
+        sta SVX - 1,x
+        dex
+        bne is5
+.assert SVXN < 256, error, "hook: is5's copy"
+.endif
         ldx #ENCN               ; v_enc (sv.s) at VENC, $FF00 up
 is6:    lda encsrc - 1,x
         sta VENC - 1,x
