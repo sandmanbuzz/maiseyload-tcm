@@ -145,7 +145,9 @@ the install 0.23 s.
 
 **Checked** (every row): the install (`$02A7-$02FF`, `$0330-$033B`, `$D000-$FFFF` under ROM, the PRG at
 the installer's entry, `$2B-$32`) is byte-identical to today's, but `frm` (the installer's frame measure);
-the plain row's too; a `LOAD` of the hook afterwards goes through the hook (reason 0, 44 blocks, exact).
+the plain row's too; a `LOAD` of the hook afterwards goes through the hook (reason 0, 44 blocks, exact),
+except on PAL-N, where since fix/drean (fa87b2e) the installer declines and ILOAD/ISAVE stay the ROM's
+(`HkBootDrean`; the stage's own load is still fast there).
 
 **Fallbacks** (stock PAL, VICE): a wrong ROM signature (before any `M-W`) 31.41 s; a wrong XOR (after the
 whole transfer) 37.80 s; the hook rewritten in place (`HkBootMoved`: `MANXLOAD/TCM` on the hook's old chain,
@@ -210,6 +212,9 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
 containers at once): the stage's install was exact (flag 0), then the hook's own `LOAD` of `MAISEYLOAD/HOOK`
 reported reason 0 and 44 blocks with wrong bytes, a silent misload. Passed on 04de3f4 and 3 reruns on
 283ab7b. The hook's bytes changed in the merge (`bus.inc`, d3e9cc9). For the hook's owner.
+**Resolved:** not `bus.inc`. The cause was the hook's NTSC read timing drifting on PAL-N's faster clock, two
+bytes wrong by one mask so the block XOR cancels; the owner ruled PAL-N unsupported for this release and the
+installer now declines there (fix/drean, fa87b2e; `docs/design/fast2.md`, "PAL-N: a silent misload, declined").
 
 **Not built: the LOAD autostart.** A `,8,1` file loaded at `$0302` can take IMAIN/IGONE and start itself at
 the end of the `LOAD`, without `RUN`. It saves about 0.05 s, overwrites live vectors during the `LOAD`
