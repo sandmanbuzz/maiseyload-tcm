@@ -37,9 +37,7 @@ LOAD   = $ffd5
 CLALL  = $ffe7
 RCV    = $c000                  ; the receiver's home
 LDE    = 2061                   ; LD2's entry (ld.s's SYS address)
-.ifndef FLAG
-FLAG   = $02a7                  ; 1: the fallback ran (ldbcfg.inc may move it: the hook's stub is here)
-.endif
+FLAG   = $02a7                  ; 1: the fallback ran
 ck     = $02                    ; the XOR of the data so far
 to     = $fb                    ; rb's timeout (middle byte)
 fl     = $fc                    ; the block's link track: 0 on the last block; the prologue's command end
@@ -58,27 +56,6 @@ cp:     lda rcvi - 1,x
         dex
         bne cp
         stx FLAG
-.ifdef END                      ; reldisk's boot stage: BASIC's variables start at the payload's end, as after
-        lda #<END               ; a direct-mode LOAD of it (else at the stage's end, inside the payload's
-        ldy #>END               ; transient part, where a DIM before a RUN would overwrite the installer)
-        sta $2d
-        sty $2e
-        sta $2f
-        sty $30
-        sta $31
-        sty $32
-.endif
-.ifdef ILDCHK                   ; reldisk's boot stage: LOAD hooked (the hook itself, a cartridge's fast LOAD)
-        lda $0331               ; is faster than this wire, and the hook leaves the DOS uninitialised (QUIT
-        cmp #>$f4a5             ; resets it: the master ID $12/$13 is 0, every job read fails and the XOR
-        bne hk                  ; catches it ~6 s later). Then its LOAD at once, FLAG 2.
-        lda $0330
-        cmp #<$f4a5
-        beq nh
-hk:     inc FLAG
-        jmp tmo1
-nh:
-.endif
         sei                     ; the cycles of a frame by CIA 2's timer A: $4CC8 PAL, else NTSC timing
         dex                     ; (NTSC, old NTSC, PAL-N: the C64's clock 1.02 MHz against the drive's 1)
         stx $dd04

@@ -40,16 +40,8 @@ def assemble(src, inc, defs=()):
 SIG = bytes((0xa9, 0x80, 0xd0))   # the 1541's ROM at $D586 (stock 1541 and 1541-II, JiffyDOS 1541-II)
 
 
-def stage(t0, s0, ld2name, blocks, ck, sig=SIG, flag=None, ildchk=False, end=None):
-    """Lane D's stage. flag, ildchk, end: reldisk's boot stage only (FLAG's address; LOAD hooked: its LOAD;
-    the payload's end address, for BASIC's variable pointers)."""
+def stage(t0, s0, ld2name, blocks, ck, sig=SIG):
     cfg = "T0 = %d\nS0 = %d\nLD2N = %d\nLD2B = %d\nCK = %d\n" % (t0, s0, len(ld2name), blocks, ck)
-    if flag is not None:
-        cfg += "FLAG = %d\n" % flag
-    if ildchk:
-        cfg += "ILDCHK = 1\n"
-    if end is not None:
-        cfg += "END = %d\n" % end
     cfg += "".join("SIG%d = %d\n" % (i, b) for i, b in enumerate(sig))
     cfg += ".define LD2NAME %s\n" % ",".join(str(b) for b in ld2name)
     return assemble(os.path.join(LAB, "ldb.s"), {"ldbcfg.inc": cfg})

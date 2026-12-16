@@ -1,5 +1,5 @@
-"""reldisk: build the release D64: the product PRG first, then the build line, the README pair and the
-directory art (docs/design/release.md).
+"""reldisk: build the release D64: the boot stage first, the hook PRG second, then the screen-on build, the
+build line, the README pair and the directory art (docs/design/release.md).
 
 Every name is at most 16 PETSCII bytes. Text is written as given for $20-$5D (upper case, digits,
 punctuation; `[` and `]` are PETSCII's own) and `{xx}` puts a raw byte, for graphics. Lower case, `\\`
@@ -8,12 +8,14 @@ ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, ty
 
 CLI:
     python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --build "BUILD 1E3F" \\
-        [--file MAISEYLOAD/TCM] [--prg PATH] [--on-file MANXLOAD/TCM [--on-prg PATH] [--on-note "MANX: SCREEN ON"]]
+        [--file MAISEYLOAD/TCM] [--prg PATH] [--hook-file MAISEYLOAD/HOOK | --no-stage] [--on-file MANXLOAD/TCM [--on-prg PATH] [--on-note "MANX: SCREEN ON"]]
         [--readme PATH | --typer] [--readme-text PATH | --story --ratio 20 --load 8,174 --save 3,079] [--art PATH]
 --typer puts our reader (release/typer.s) as README; --story writes README TEXT from release/readme.txt, its @KEY@
 from --name, --build, --on-file and the two figures, which have no default: they come from the tagged
 PRG's claim run.
---prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), second
+--file is the boot stage (release/stage.s), which fast-loads the hook PRG, stored as --hook-file at
+interleave 13 (by the T/S the stage was built with); --no-stage puts the hook itself first under --file.
+--prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), next
 on the disk, with --on-note as a DEL line right under it, saying what it is. --art is a text file, one line per entry
 (blank lines skipped). Prints {"out", "entries": [[type, blocks, name], ...]}."""
 import argparse
@@ -50,33 +52,43 @@ def pet(text):
     return bytes(out)
 
 
-STFLAG = 0x03ff  # the stage's fallback flag: lane D's $02A7 is the first byte of the hook's live stub
-                 # (a stage RUN with the hook resident broke it); $03FC-$03FF is free on a stock C64
+STFLAG = 0x03ff  # the stage's FLAG (release/stage.s): 0 the wire, 1 the fallback, 2 ILOAD hooked
+STAGE = os.path.join(ROOT, "release", "stage.s")
+HOOKIL = 13      # the hook's interleave: the stage's reads (ldboot.IL: under 12 a block misses a revolution)
 
 
-def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None, stage=None,
+def stage_prg(chain, name, ck, end, sig=None):
+    """The boot stage (release/stage.s) for the hook at chain [(t, s)] under name, ck the XOR of its blocks'
+    data, end its end address: (PRG, labels). sig: a test's fault (the drive ROM's bytes at $D586)."""
+    import ldboot
+    cfg = "T0 = %d\nS0 = %d\nHN = %d\nHB = %d\nCK = %d\nEND = %d\n" % (chain[0] + (len(name), len(chain), ck, end))
+    cfg += "".join("SIG%d = %d\n" % (i, b) for i, b in enumerate(ldboot.SIG if sig is None else sig))
+    cfg += ".define HNAME %s\n" % ",".join(str(b) for b in name)
+    return ldboot.assemble(STAGE, {"stagecfg.inc": cfg})
+
+
+def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None, hook=None,
           info=None, **fault):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
-    disk's; file, the first file's (default: name); on, (name, PRG[, note]) of the screen-on build, second,
-    and note a DEL line right under it.
-    stage (lab, the boot-stage spike; release.md "Boot stage spike"): the name the hook goes on the disk
-    under, at interleave 13; the first file is then lane D's stage (ldb.s by ldboot.stage), which pulls the
-    hook over fastboot1541's wire and starts it at 2061. info, a dict, gets the stage's bytes, labels and
-    the hook's chain; fault, ldboot.stage's test faults (ck_xor, sig)."""
+    disk's; file, the first file's (default: name); on, (name, PRG[, note]) of the screen-on build, after
+    the first file (and the hook), and note a DEL line right under it.
+    hook: the boot stage (release/stage.s) is the first file, and prg goes second under this name at
+    interleave HOOKIL; the stage reads it by the T/S it was built with. info, a dict, gets the stage's bytes,
+    labels and the hook's chain; fault, a test's faults: ck_xor (a wrong CK), sig (stage_prg)."""
     d = d64lay.Disk(name=pet(name), ident=ID)
-    if stage:
+    first = pet(file or name)
+    if hook:
         import ldboot
         import ldtool
-        c2 = d.add(pet(stage), prg, ldboot.IL)
-        code, lb = ldboot.stage(c2[0][0], c2[0][1], pet(stage), len(c2),
-                                ldboot.chain_xor(d.img, c2) ^ fault.get("ck_xor", 0), fault.get("sig", ldboot.SIG),
-                                STFLAG, True, prg[0] + 256 * prg[1] + len(prg) - 2)
-        d.add(pet(file or name), code)
-        ldtool.dir_first(d, pet(file or name))
+        c2 = d.add(pet(hook), prg, HOOKIL)
+        code, lb = stage_prg(c2, pet(hook), ldboot.chain_xor(d.img, c2) ^ fault.get("ck_xor", 0),
+                             prg[0] + 256 * prg[1] + len(prg) - 2, fault.get("sig"))
+        d.add(first, code)
+        ldtool.dir_first(d, first)                                # autostart loads the first
         if info is not None:
             info.update(stage=code, labels=lb, chain=c2)
     else:
-        d.add(pet(file or name), prg)
+        d.add(first, prg)
     if on:
         d.add(pet(on[0]), on[1])
         if len(on) > 2 and on[2]:
@@ -227,7 +239,8 @@ def main(argv=None):
     ap.add_argument("--load", help="the claim's LOAD figure as printed, e.g. 8,174 (B/s)")
     ap.add_argument("--save", help="the claim's SAVE figure as printed, e.g. 3,079 (B/s)")
     ap.add_argument("--art", help="directory art: one entry per line")
-    ap.add_argument("--stage", help="lab: the first file is the boot stage; the hook goes on the disk under this name")
+    ap.add_argument("--hook-file", default="MAISEYLOAD/HOOK", help="the hook PRG's name, second; the first file is the boot stage")
+    ap.add_argument("--no-stage", action="store_true", help="no boot stage: the hook itself is the first file")
     a = ap.parse_args(argv)
 
     def rd(p):
@@ -251,7 +264,7 @@ def main(argv=None):
         text = story(subs) if a.story else rd(a.readme_text) if a.readme_text else None
         on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True), a.on_note) if a.on_file else None
         img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
-                          readme, text, art, a.file, on, a.stage)
+                          readme, text, art, a.file, on, None if a.no_stage else a.hook_file)
     except (ValueError, AssertionError) as e:
         print(json.dumps({"error": str(e)}))
         return 1

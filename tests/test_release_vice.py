@@ -1,5 +1,6 @@
-"""VICE run of the release disk (tools/reldisk.py) as a user meets it: autostart the first file (the hook's
-installer), LIST the directory, then LOAD the first file again through the installed hook.
+"""VICE run of the release disk (tools/reldisk.py) as a user meets it: autostart the first file (the boot
+stage, which fast-loads the hook PRG and starts its installer), LIST the directory, then LOAD the hook PRG
+and the stage again through the installed hook.
 
     tools/ci/run.sh test-only T="tests.test_release_vice"
 """
@@ -12,26 +13,28 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from vicetest import Vice  # noqa: E402
 import reldisk  # noqa: E402
+import d64lay  # noqa: E402  (reldisk put experiments/gcr on the path)
 
 ILOAD_ROM = 0xF4A5
 
 
 class Release(unittest.TestCase):
-    NAME, FILE, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MANXLOAD/TCM", "BUILD TEST"
+    NAME, FILE, HOOK, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MAISEYLOAD/HOOK", "MANXLOAD/TCM", "BUILD TEST"
     NOTE = "MANX: SCREEN ON"
     ART = ["================", "IN MEMORY OF", " MOUSE", "================"]
 
     def test_autostart_list_and_reload(self):
         r = reldisk.hook_build()
-        img, ents = reldisk.build(self.NAME, self.BUILD, r["prg"], readme_text=b"HELLO\r", art=self.ART,
-                                  file=self.FILE, on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
-        self.run_disk(img, ents, self.FILE, r)
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=r["prg"], readme_text=b"HELLO\r",
+                                  art=self.ART, file=self.FILE, on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
+        self.run_disk(img, ents, self.HOOK, r, again=self.FILE)
 
     def test_screen_on(self):
         """The screen-on build as a user picks it: LOAD"MANXLOAD/TCM",8,1 by hand (it is second), RUN, then
         the same LOAD again through it."""
         on = reldisk.hook_build(scron=True)
-        img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), file=self.FILE, on=(self.ON, on["prg"], self.NOTE))
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), file=self.FILE,
+                                  on=(self.ON, on["prg"], self.NOTE))
         self.run_disk(img, ents, self.ON, on, first=self.ON.lower())
 
     def test_readme(self):
@@ -39,7 +42,7 @@ class Release(unittest.TestCase):
         turns the page, and it ends at READY with the hook still in."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         text = reldisk.ascii_of(reldisk.story(subs)).lower().split("\r")
-        img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
+        img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text=reldisk.story(subs), file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
@@ -79,7 +82,7 @@ class Release(unittest.TestCase):
         """A text of exactly two pages: the last line fills the second page, and the typer ends at READY
         without a prompt for a third (it used to prompt, then clear the screen and end on a blank one)."""
         lines = ["LINE %d" % i for i in range(1, 47)]
-        img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
+        img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text="\r".join(lines).encode() + b"\r", file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
@@ -103,7 +106,7 @@ class Release(unittest.TestCase):
     def test_del_load(self):
         """LOAD of a directory-art name (a DEL entry, its chain the directory's) through the hook answers as
         the ROM's LOAD does (the screen's last lines), and the hook stays in."""
-        img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), art=self.ART, file=self.FILE)
+        img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), art=self.ART, file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)
@@ -129,8 +132,8 @@ class Release(unittest.TestCase):
     def test_scratch(self):
         """The DEL entries share the directory's first block (18/1) as their chain, so a scratch that freed it
         would free the live directory. They are locked: S0:IN MEMORY* scratches none, S0:* only the four
-        files, and the art is still listed after."""
-        img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
+        files (the stage, the hook, the -ON build, README and its text), and the art is still listed after."""
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                   readme_text=b"HELLO\r", art=self.ART, file=self.FILE,
                                   on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
         path = os.path.join(ROOT, "build", "t_release.d64")
@@ -148,7 +151,7 @@ class Release(unittest.TestCase):
                 s = v.screen()
             print(s, file=sys.stderr)
             got = [ln.strip() for ln in s.split("run")[-1].splitlines() if ln.startswith("s:")]
-            self.assertEqual(got, ["s: 1  0", "s: 1  4"], "scratched: none of the art, the four files")
+            self.assertEqual(got, ["s: 1  0", "s: 1  5"], "scratched: none of the art, the five files")
             v.type('?chr$(147)\nload"$",8\n')
             v.wait_for("ready.", timeout=60, after='"$",8')
             v.type("list\n")
@@ -162,7 +165,7 @@ class Release(unittest.TestCase):
         disk (the build line and the art are closed DEL entries with no blocks) ends 00, and leaves the
         directory listing and the blocks-free count as they were (the count, not the BAM's bitmap)."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
-        img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
+        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                   readme_text=reldisk.story(subs), art=self.ART, file=self.FILE,
                                   on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
         path = os.path.join(ROOT, "build", "t_release.d64")
@@ -190,9 +193,10 @@ class Release(unittest.TestCase):
             self.assertEqual(after, before, "V changed the directory or the blocks free")
             self.assertEqual(len(before), len(ents) + 2, "header, entries, blocks free")
 
-    def run_disk(self, img, ents, reload, r, first=None):
+    def run_disk(self, img, ents, reload, r, first=None, again=None):
         """r: the build installed last (its prg is what reload names; its labels say whether the reload was
-        fast: rst 0 and every block taken, not a quiet decline to the ROM's LOAD, which is byte-exact too)."""
+        fast: rst 0 and every block taken, not a quiet decline to the ROM's LOAD, which is byte-exact too).
+        again: another file to LOAD through the hook after it (fast and the file's bytes)."""
         prg, L = r["prg"], r["labels"]
         nblk = [n for _, n, name in ents if name == reload.encode("latin-1")]
         self.assertEqual(len(nblk), 1, "%r not on the disk" % reload)
@@ -238,6 +242,23 @@ class Release(unittest.TestCase):
             self.assertEqual(got, prg[2:], "the reload through the hook differs from the file")
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost on reload")
+            if again:
+                n2 = [n for _, n, name in ents if name == again.encode("latin-1")][0]
+                data = d64lay.chain_of(bytearray(img), again.encode("latin-1"))[1]
+                v._cmd("bank ram")
+                v._cmd("> %04x ee" % L["rst"])
+                v._cmd("bank cpu")
+                v._cmd("x")
+                v.type('load"%s",8\n' % again.lower())
+                v.wait_for("ready.", timeout=60, after='"%s",8' % again.lower())
+                v._cmd("bank ram")
+                rst, = v.mem(L["rst"], L["rst"])
+                nacc, = v.mem(L["nacc"], L["nacc"])
+                v._cmd("bank cpu")
+                v._cmd("x")
+                print("reload %s: rst %d, nacc %d of %d blocks" % (again, rst, nacc, n2), file=sys.stderr)
+                self.assertEqual((rst, nacc), (0, n2), "%s: not fast through the hook" % again)
+                self.assertEqual(bytes(v.mem(0x0801, 0x0801 + len(data) - 3)), data[2:], "%s: the bytes" % again)
 
 
 if __name__ == "__main__":

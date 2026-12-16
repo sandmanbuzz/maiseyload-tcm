@@ -1,7 +1,7 @@
-"""The boot-stage spike (docs/design/release.md, "Boot stage spike"): the release disk with lane D's stage
-(ldb.s, unchanged) first and the hook PRG behind it at interleave 13, against today's release disk (the
-hook first, loaded by the KERNAL). VICE in the container, screen on, warp; emulated time by the monitor's
-stopwatch. Lab code.
+"""The boot stage (docs/design/release.md, "The boot stage"): the release disk with the stage
+(release/stage.s) first and the hook PRG behind it at interleave 13, against a disk with the hook first,
+loaded by the KERNAL ("today", the layout before the stage). VICE in the container, screen on, warp;
+emulated time by the monitor's stopwatch.
 
 Each disk is autostarted (VICE types LOAD"*",8,1, then RUN at READY). Points on the way:
   t_load   READY after the LOAD (BASIC's main loop, $A483)
@@ -9,13 +9,16 @@ Each disk is autostarted (VICE types LOAD"*",8,1, then RUN at READY). Points on 
   t_rcv    the stage's receiver (checks, M-W and M-E done; staged only)
   t_inst   2061 entered again (the hook's installer, after the transfer or the fallback; staged only)
   t_ready  READY again: the hook installed
+PLAIN adds a third run, "plain": the staged disk, with the autostart's LOAD"*" turned into
+LOAD"MAISEYLOAD/HOOK" (the hook PRG by the KERNAL, as a JiffyDOS user would), then RUN.
 The installed hook (RAM $D000-$FFFF, $02A7-$02FF, $0330-$033B, and the PRG at $0801) is read after t_ready
 and must be the same on both disks; then a LOAD of the hook's file through the installed hook must be
 fast (rst 0, every block taken) and byte-exact.
 
   tools/ci/run.sh test-only T="experiments.gcr.test_hkboot.HkBoot experiments.gcr.test_hkboot.HkBootNtsc"
-Faults (the stage's fallback to the KERNAL's LOAD of the hook): HkBootSig, HkBootBadCk; HkBootIdle (the
-drive's motor off when RUN comes)."""
+Faults (the stage's fallback to the KERNAL's LOAD of the hook): HkBootSig, HkBootBadCk, HkBootMoved (the
+hook copied elsewhere: another file where the stage looks); HkBootIdle (the drive's motor off when RUN
+comes)."""
 import os
 import re
 import sys
@@ -54,6 +57,8 @@ class HkBoot(unittest.TestCase):
     AGAIN = False           # then the reinstall with the hook in (HkBootAgain)
     RESTORE = False         # the reinstall after RESTOR's vectors (HkBootRestore)
     DIAG = False           # print which check the reinstall's stage stops at
+    PLAIN = True            # also the hook PRG by name from the staged disk (JiffyDOS users)
+    MOVED = False           # the stage built for one layout, the hook elsewhere (a file copy)
 
     @classmethod
     def setUpClass(cls):
@@ -69,9 +74,24 @@ class HkBoot(unittest.TestCase):
     def disk(self, staged):
         info = {}
         img, ents = self.reldisk.build(NAME, BUILD, self.hook["prg"], readme_text=b"HELLO\r", art=ART, file=FILE,
-                                       on=(ON, self.on, NOTE), stage=HOOK if staged else None, info=info,
+                                       on=(ON, self.on, NOTE), hook=HOOK if staged else None, info=info,
                                        **(self.FAULT if staged else {}))
+        if staged and self.MOVED:
+            img, ents = self.moved(info)
         return img, ents, info
+
+    def moved(self, info):
+        """The stage built for the disk above, on a disk where another file (the screen-on PRG, 43 blocks) has
+        the hook's old blocks and the hook was written after it: the chain ends a block early."""
+        import d64lay
+        import ldtool
+        d = d64lay.Disk(name=reldisk.pet(NAME), ident=reldisk.ID)
+        c = d.add(reldisk.pet(ON), self.on, reldisk.HOOKIL)
+        self.assertEqual(c[0], info["chain"][0], "the other file where the stage looks")
+        d.add(reldisk.pet(HOOK), self.hook["prg"], reldisk.HOOKIL)
+        d.add(reldisk.pet(FILE), info["stage"])
+        ldtool.dir_first(d, reldisk.pet(FILE))
+        return bytes(d.img), reldisk.entries(d.img)
 
     def step(self, m, secs, what):
         try:
@@ -100,7 +120,8 @@ class HkBoot(unittest.TestCase):
         m.cmd("bank cpu")
         t[p + "reload"] = m.mem(0x0801, len(prg) - 2) == prg[2:]
 
-    def run_one(self, tag, staged):
+    def run_one(self, tag, staged, plain=False):
+        """plain: the staged disk, the hook PRG by name (the stage not run)."""
         img, ents, info = self.disk(staged)
         path = os.path.join(ROOT, "build", "hkb_%s_%s.d64" % (tag, self.__class__.__name__.lower()))
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -115,6 +136,11 @@ class HkBoot(unittest.TestCase):
             out = m.go(120)
             self.assertIn("ffd5", out.lower(), "not stopped at the LOAD: %r" % out[-200:])
             m.cmd("del")
+            if plain:           # the autostart's LOAD"*" names the hook instead ($0340: the tape buffer)
+                m.cmd("> 0340 " + " ".join("%02x" % b for b in HOOK.encode()))
+                m.cmd("> 00b7 %02x" % len(HOOK))
+                m.cmd("> 00bb 40 03")
+            runs = staged and not plain     # the stage runs
             m.cmd("sw reset")
             m.cmd("resourceset WarpMode 1")
             m.cmd("break exec a483")
@@ -125,7 +151,7 @@ class HkBoot(unittest.TestCase):
             self.step(m, self.WAIT, "the RUN")
             t["t_run"] = m.sw()
             m.cmd("del")
-            if staged:
+            if runs:
                 if self.IDLE:       # lane D's delay loop at $CF00, then the stage again
                     m.cmd("> cf00 a0 00 a2 00 ca d0 fd 88 d0 f8 ce 20 cf d0 f1 4c 0d 08")
                     m.cmd("> cf20 10")
@@ -174,7 +200,7 @@ class HkBoot(unittest.TestCase):
                 self.step(m, self.WAIT, "the second RUN")
                 t["a_run"] = m.sw()
                 m.cmd("del")
-                if staged and self.DIAG:    # which check the reinstall's stage fails
+                if runs and self.DIAG:    # which check the reinstall's stage fails
                     sl = info["labels"]
                     for k in ("mr", "mw", "fb"):
                         m.cmd("break exec %04x" % sl[k])
@@ -206,7 +232,7 @@ class HkBoot(unittest.TestCase):
                     print("hkboot diag %s" % [("%04x" % a, q) for a, q in hits], file=sys.stderr)
                     print("hkboot diag status %02x" % m.mem(0x90, 1)[0], file=sys.stderr)
                     m.cmd("del")
-                if staged:
+                if runs:
                     m.cmd("break exec 080d")
                     self.step(m, self.WAIT, "the second install")
                     t["a_inst"] = m.sw()
@@ -227,8 +253,11 @@ class HkBoot(unittest.TestCase):
     def test_vs_today(self):
         sec = lambda c: c / self.HZ  # noqa: E731
         res = {}
-        for tag, staged in (("staged", True),) + (() if self.ONLY_NEW else (("today", False),)):
-            t, info = self.run_one(tag, staged)
+        runs = (("staged", True, False),) + (() if self.ONLY_NEW else (("today", False, False),))
+        runs += (("plain", True, True),) if self.PLAIN else ()
+        for tag, staged, plain in runs:
+            t, info = self.run_one(tag, staged, plain)
+            staged = staged and not plain
             inst = t.pop("inst")
             inst2 = t.pop("inst2", None)
             print("hkboot %s %s: %s" % (self.__class__.__name__, tag, {k: (round(sec(v), 3) if k.startswith("t_") else v)
@@ -274,8 +303,17 @@ class HkBoot(unittest.TestCase):
                       "the typing %.3f s, flag %s" % (self.__class__.__name__, tag, sec(t["a_load"]), sec(t["a_run"] - t["a_load"]),
                                                       sec(t["a_ready"] - (t["a_run"] - t["a_load"])), t.get("a_flag")),
                       file=sys.stderr)
-        for (lo, hi), k in [(r, 1) for r in self.regions()] + ([(r, 2) for r in self.regions()] if self.AGAIN else []):
-            x, y = res["today"][k][lo], res["staged"][k][lo]
+        if self.PLAIN:
+            p = res["plain"][0]
+            self.assertEqual(p["vars"], o["vars"], "plain: BASIC's pointers $2B-$32 after the install")
+            print("hkboot %s plain: the hook PRG by name from the staged disk, LOAD to READY %.3f s, LOAD to installed "
+                  "without the RUN's typing %.3f s (today %.3f, staged %.3f)" % (
+                      self.__class__.__name__, sec(p["t_load"]), sec(p["t_ready"] - (p["t_run"] - p["t_load"])), a, b),
+                  file=sys.stderr)
+        cmp = [("staged", r, 1) for r in self.regions()] + [("staged", r, 2) for r in self.regions() if self.AGAIN]
+        cmp += [("plain", r, 1) for r in self.regions() if self.PLAIN]
+        for tag, (lo, hi), k in cmp:
+            x, y = res["today"][k][lo], res[tag][k][lo]
             frm = self.hook["labels"]["frm"]       # the installer's frame measure: a few cycles of jitter
             # the reinstall: the hook's own run-time state (what its last LOADs left, v_wimg and the like)
             # is not the installer's; skip what today's reinstall changed against today's first install
@@ -283,9 +321,9 @@ class HkBoot(unittest.TestCase):
             diff = [lo + i for i in range(len(x)) if x[i] != y[i] and lo + i not in (frm, frm + 1) and run[i] == x[i]]
             for d in diff:
                 near = max(((a, k) for k, a in self.hook["labels"].items() if a <= d), default=(0, "?"))
-                print("hkboot diff %04x (%s+%d): today %02x staged %02x" % (d, near[1], d - near[0], x[d - lo], y[d - lo]),
+                print("hkboot diff %04x (%s+%d): today %02x %s %02x" % (d, near[1], d - near[0], x[d - lo], tag, y[d - lo]),
                       file=sys.stderr)
-            self.assertEqual(diff, [], "the installs differ at %s" % " ".join("%04x" % d for d in diff[:16]))
+            self.assertEqual(diff, [], "%s: the installs differ at %s" % (tag, " ".join("%04x" % d for d in diff[:16])))
         if self.FASTER and "jiffy" not in os.environ.get("BREADBIN_VICE_ARGS", "").lower():
             self.assertLess(b, a)
 
@@ -300,6 +338,7 @@ class HkBootAgain(HkBoot):
     today the hook loads itself fast."""
     AGAIN = True
     FASTER = False
+    PLAIN = False
     FLAG2 = 2               # LOAD hooked: the stage hands the hook's LOAD of the payload over at once
 
 
@@ -315,6 +354,7 @@ class HkBootSig(HkBoot):
     FAULT = {"sig": b"\xa9\x80\xd1"}
     FLAG = 1
     FASTER = False
+    PLAIN = False
 
 
 class HkBootBadCk(HkBoot):
@@ -322,11 +362,22 @@ class HkBootBadCk(HkBoot):
     FAULT = {"ck_xor": 1}
     FLAG = 1
     FASTER = False
+    PLAIN = False
+
+
+class HkBootMoved(HkBoot):
+    """The hook copied elsewhere (a file copy to another disk): another file's 43 blocks where the stage looks;
+    the chain ends a block early, then the KERNAL's LOAD of the hook by name."""
+    MOVED = True
+    FLAG = 1
+    FASTER = False
+    PLAIN = False
 
 
 class HkBootIdle(HkBoot):
     IDLE = True
     FASTER = False
+    PLAIN = False
 
 
 if __name__ == "__main__":

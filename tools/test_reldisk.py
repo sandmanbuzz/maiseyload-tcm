@@ -41,6 +41,43 @@ class RelDisk(unittest.TestCase):
                          [(0x82, b"Z/TCM"), (0x82, b"Z-ON/TCM"), (0xC0, b"Z: SCREEN ON"), (0xC0, b"B")])
         self.assertEqual(d64lay.chain_of(bytearray(img), b"Z-ON/TCM")[1], on)
 
+    def test_stage(self):
+        """The boot stage first, the hook second at interleave 13; the stage holds the hook's first T/S, its
+        blocks, the XOR of their data and its end address, as read back from the disk; 3 blocks at most."""
+        prg = b"\x01\x08" + bytes(range(256)) * 40                  # 10,242 bytes: 41 blocks
+        on = b"\x01\x08" + bytes(range(256)) * 2
+        info = {}
+        img, ents = reldisk.build("MAISEYLOAD", "BUILD 1E3F", prg, file="MAISEYLOAD/TCM", hook="MAISEYLOAD/HOOK",
+                                  on=("MANXLOAD/TCM", on, "MANX: SCREEN ON"), info=info)
+        img = bytearray(img)
+        self.assertEqual(d64lay.validate(img), [])
+        self.assertEqual([(t, n, nm) for t, n, nm in ents],
+                         [(0x82, 3, b"MAISEYLOAD/TCM"), (0x82, 41, b"MAISEYLOAD/HOOK"), (0x82, 3, b"MANXLOAD/TCM"),
+                          (0xC0, 0, b"MANX: SCREEN ON"), (0xC0, 0, b"BUILD 1E3F")])
+        chain, data = d64lay.chain_of(img, b"MAISEYLOAD/HOOK")
+        self.assertEqual(data, prg)
+        self.assertEqual(chain, info["chain"])
+        self.assertEqual(chain[1], (chain[0][0], chain[0][1] + reldisk.HOOKIL), "interleave 13")
+        st = d64lay.chain_of(img, b"MAISEYLOAD/TCM")[1]
+        self.assertEqual(st, info["stage"])
+        self.assertLessEqual(len(st), 254 * 3, "the stage grew past 3 blocks")
+        L = info["labels"]
+        ck = 0
+        for t, s_ in chain:
+            o = d64lay.offset(t, s_)
+            for b in img[o + 2:o + 256]:
+                ck ^= b
+        rc = lambda a: L["rcvi"] - 0x07FF + a - L["rcv"]              # noqa: E731  a receiver address's offset
+        dv = lambda a: L["drvi"] - 0x07FF + a - 0x0500                # noqa: E731  a drive part address's offset
+        self.assertEqual(st[rc(L["en"]) + 2:rc(L["en"]) + 4], bytes([0x49, ck]), "eor #CK")
+        self.assertEqual(st[dv(L["nb"]) - 4:dv(L["nb"])], bytes([0xA9, chain[0][0], 0xA2, chain[0][1]]), "T0, S0")
+        self.assertEqual(st[dv(0x0507):dv(0x0509)], bytes([0xA9, len(chain)]), "HB in the drive part")
+        end = 0x0801 + len(prg) - 2
+        self.assertEqual(st[L["pe"] - 0x07FF:L["pe"] - 0x07FF + 2], bytes([0xA9, end & 255]), "END")
+        self.assertIn(b"MAISEYLOAD/HOOK", st, "the fallback's name")
+        fl = d64lay.chain_of(img, b"MAISEYLOAD/TCM")[0]
+        self.assertNotEqual(fl[0], chain[0])
+
     def test_second_directory_block(self):
         img, ents = reldisk.build("X", "B", self.PRG, art=["L%d" % i for i in range(12)])
         self.assertEqual(d64lay.validate(bytearray(img)), [])
