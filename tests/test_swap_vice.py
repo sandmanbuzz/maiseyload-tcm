@@ -164,7 +164,9 @@ class Sess:
             v._cmd("warp off")
         tag = self.type('load"%s",8,1' % spell)
         if stop:
-            v.wait_for("loading", timeout=120, after=tag)
+            t0 = time.time()                    # (a screen poll for "loading" sees it only after the LOAD: too late)
+            time.sleep(stop)
+            self.say("RUN/STOP %.2f s after the line" % (time.time() - t0))
             v.focus()
             v.xdown("Escape")
             try:
@@ -316,6 +318,7 @@ class Walk(Boot, unittest.TestCase):
         seed = int(os.environ.get("HOOK_SWAP_SEED", "1"))
         steps = int(os.environ.get("HOOK_SWAP_STEPS", "40"))
         rnd = random.Random(seed)
+        srnd = random.Random(-seed)                                     # RUN/STOP's delays (rnd's walk unchanged)
         print("swap walk: seed %d, %d steps" % (seed, steps), file=sys.stderr)
         v, s = self.boot()
         stops = tried = 0
@@ -349,7 +352,7 @@ class Walk(Boot, unittest.TestCase):
                     s.scratch(rnd.choice([n for n in live if n != BIG]))
                 elif op == "stop":
                     tried += 1
-                    stops += s.load("big", BIG, stop=True) == STOP
+                    stops += s.load("big", BIG, stop=srnd.uniform(0.3, 3.0)) == STOP
                     s.star("*")                            # fast and byte-exact after the stop
                 elif op == "check":
                     s.detach_check()
