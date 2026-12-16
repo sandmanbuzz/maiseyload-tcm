@@ -157,3 +157,8 @@ Owner's edits of 2026-12-16 are in: the Krill line, MANXLOAD "a little slower", 
 
 What the subhead rests on: obliterator918's table as read 2026-12-12 (plan-0.2 8.8 in the breadbox repo)
 and our cartridge DTBs of the same day (hardware-notes cacec09). Its limits are in the thread's report.
+
+Owner, 2026-12-16: the README's "ONE PRG" and "NO SPECIAL FILES" stand. The boot stage is a convenience
+PRG, the hook is the directly loadable affordance, MANXLOAD is the owner's call; nothing on the disk is
+specially encoded. The pitch: put the disk in, load, take it out, and you have the fastest "cart" and the
+fastest softloader in one shot.
