@@ -99,6 +99,12 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   land before the tag or it means a new tag.
 - The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
+- The owner's personal words for the README (the owner writes them; nothing is drafted for them). They go in
+  `release/readme.txt`, which is not in the hook PRG, so they need not land before the tag.
+- The README's glyph set. The typer (`release/typer.s`) is done and tested in VICE; it clears the screen and
+  locks the upper case/graphics set, and `reldisk.story` takes only $20-$5D, so the README is all capitals
+  today. Mixed case for the personal words (the lower/upper set, with the ASCII-to-PETSCII case swap in
+  `story`) or a font of our own is not built; the owner picks which, if either.
 
 ## The submission note (draft; the owner sends it)
 
