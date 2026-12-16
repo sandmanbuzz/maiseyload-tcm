@@ -108,4 +108,4 @@ What the rework does about it:
 - Every format and verify fault is recorded with its track, error line and disk brand. The evidence series records the formatter that built each disk.
 - A disk that faults past track 26 is also formatted with the stock DOS `N0:` (and once with JiffyDOS), to tell the media from our margins.
 - The zone 0 and zone 1 tail margins are reviewed against the measured drive speed before any change to them. Today the gap values are the DOS's, not tuned.
-- The skew change (Option A, accepted 2026-12-16: format track 18 first, then 17 down to 1, then 19 up to 35, each track phased from its formatted neighbor) does not change the bytes written per track. It must not reduce these margins.
+- The skew change (Option A, accepted 2026-12-16: format track 18 first, then 1 up to 17, then 19 up to 35; tracks 17 and 19 put sector 0 PHD ms after 18/1's end, and track 18 is interleaved 2 so 18/1 sits two slots after 18/0 and the loader's one-pass 18/0 + 18/1 read no longer loses a turn) does not change the bytes written per track. It must not reduce these margins.

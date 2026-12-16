@@ -10,8 +10,15 @@ import dlab  # noqa: E402
 import g64  # noqa: E402
 
 def order(t, n):
-    """Physical sector order: track 18 is interleaved 2 (0 10 1 11 ...), so the loader gets 18/1 right after 18/0."""
+    """Physical sector order from sector 0: track 18 is interleaved 2 (0 10 1 11 ...), so the loader gets 18/1
+    right after 18/0."""
     return [i // 2 + (i & 1) * 10 for i in range(n)] if t == 18 else list(range(n))
+
+
+def phys(sm):
+    """The headers in ring order, rotated to start at sector 0."""
+    p = sm["phys"]
+    return p[p.index(0):] + p[:p.index(0)] if 0 in p else p
 
 
 def check_tracks(im, skip=()):
@@ -23,7 +30,7 @@ def check_tracks(im, skip=()):
             continue
         sm = g64.summarize(tr[t], t)
         n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
-        if (sm["sectors"], sm["data"], sm["junk"]) != (order(t, n), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
+        if (phys(sm), sm["data"], sm["junk"]) != (order(t, n), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
             bad.append("track %d: %s" % (t, {k: sm[k] for k in ("sectors", "data", "junk", "hdr_ok", "data_ok")}))
             print("E: track %d recs: %s" % (t, [(r["kind"][0], r.get("sector"), r["pos"], r["sync_bits"]) for r in sm["recs"]][14:]),
                   file=sys.stderr)
@@ -84,7 +91,7 @@ class E2(unittest.TestCase):
             s = g64.summarize(tr[t], t)
             n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
             print("E2: track %d: %d bytes, %d hdr %d data %d junk" % (t, s["bytes"], s["hdrs"], s["data"], s["junk"]), file=sys.stderr)
-            self.assertEqual(s["sectors"], order(t, n), "track %d sectors" % t)
+            self.assertEqual(phys(s), order(t, n), "track %d sectors" % t)
             self.assertEqual((s["data"], s["junk"]), (n, 0))
             self.assertTrue(s["hdr_ok"] and s["data_ok"])
             for r in s["recs"]:
@@ -297,7 +304,8 @@ class E9(unittest.TestCase):
         subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1541.bin"], check=True)
         subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmt1541.s"), "-o", os.path.join(b, "fmt1541f.o")], check=True)
         subprocess.run(["ld65", "-C", os.path.join(here, "fmt1541.cfg"), os.path.join(b, "fmt1541f.o"), "-o", os.path.join(b, "fmt1541f.bin")], check=True)
-        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmtprg.s"), "-o", os.path.join(b, "fmtprgf.o")], check=True)
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1581v.bin"], check=True)
+        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmtprg.s"), "-o", os.path.join(b, "fmtprgf.o")], check=True, cwd=here)
         subprocess.run(["ld65", "-C", os.path.join(here, "fmtprg.cfg"), os.path.join(b, "fmtprgf.o"), "-o", os.path.join(b, "fmtprgf.prg")], check=True)
         im = os.path.join(b, "fmt_e9.g64")
         if os.path.exists(im):
