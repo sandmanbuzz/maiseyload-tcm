@@ -185,6 +185,7 @@ class HkBoot(unittest.TestCase):
             t["vars"] = m.mem(0x002b, 8).hex()
             self.reload(m, t, "", L, prg, staged)
             t["iload"] = m.mem(0x0330, 2).hex()
+            t["isave"] = m.mem(0x0332, 2).hex()
             t["blocks"] = [n for _, n, nm in ents if nm == (HOOK if staged else FILE).encode()][0]
             t["stage_blocks"] = [n for _, n, nm in ents if nm == FILE.encode()][0]
             if self.AGAIN:      # the README's reinstall: LOAD"MAISEYLOAD/TCM",8,1 and RUN with the hook in
@@ -268,6 +269,7 @@ class HkBoot(unittest.TestCase):
                                                                        for k, v in t.items()}), file=sys.stderr)
             if self.DECLINE:    # PAL-N: the installer leaves ILOAD the ROM's, and the ROM's LOAD is exact
                 self.assertEqual(t["iload"], "a5f4", "%s: ILOAD after the install" % tag)
+                self.assertEqual(t["isave"], "edf5", "%s: ISAVE after the install" % tag)
             else:
                 self.assertEqual(t["rst"], 0, "%s: the reload declined (reason %d)" % (tag, t["rst"]))
                 self.assertEqual(t["nacc"], t["blocks"], "%s: the reload's walk" % tag)

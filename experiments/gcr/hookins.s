@@ -133,9 +133,9 @@ ic1:    lda (src),y
 
 ; clock: as ld.s's (cycles a frame on CIA 2 from raster line 48 to 48): PAL takes RG 14, else h4's four
 ; receive reads are patched to RG 15 (in the resident copy). CIA 2's timer A is left stopped, its ICR as found.
-; C set: PAL-N (Drean, $4F38): neither timing holds a 32-pass burst segment at 1.0234 MHz (the RG 15 pass
-; slips 3.7 us a segment, and two reads of a segment's end can fail with one mask that the XOR cancels: a
-; silent misload, test_hkhammer.Drean), so the hook is not installed and the ROM loads. C clear otherwise.
+; C set: PAL-N (Drean, $4F38), unsupported: RG 15 misloaded there silently (two reads at a 32-pass segment's
+; end, one mask, the XOR cancels; test_hkhammer.Drean), RG 14 was never tried, so the hook is not installed
+; and the ROM loads and saves. Also what a frame mis-measured as two lands on. C clear otherwise.
 clock:  sei
 c1:     lda $d012
         cmp #$30

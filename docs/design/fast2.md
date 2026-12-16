@@ -1482,6 +1482,8 @@ On a Drean (PAL-N, 1.0234 MHz, `$4F38` cycles a frame) the hook took NTSC's read
 
 **Tracked, not committed to:** (b) a PAL-N read timing of its own (a third patch mode, or a cycle within each segment), proven by the hammer; (c) a block check that two equal errors cannot cancel (a sum with carry or a rotating XOR, on both sides), since the XOR is blind to any timing slip that repeats in one read slot, on any clock.
 
+Not changed: the lab loader `ld.s` without HOOK (`LdBoot*`) still patches PAL-N to RG 15 over the same receive; it does not ship. NTSC's margin is about 0.6 µs a segment against PAL-N's 3.7; it is clean in VICE and in the hardware media series, but crystal tolerance on both sides is not measured.
+
 ## A screen-on build: design notes (2026-12-11, not built)
 
 The owner plans a best-effort screen-on alternate for the package, below the blanked floor. Nothing here has run; the rates marked *est.* are arithmetic. The speed comes in whole revolutions, so what matters is which step the send fits: the next wanted header must come round after it. The room is (step × the sector time) − 8.5 ms of data − 0.6 ms of header and gaps, turnaround included:
