@@ -282,6 +282,8 @@ Owner's edits of 2026-12-16 are in: the Krill line, MANXLOAD "a little slower", 
 >
 > **Tested.** VICE (PAL, NTSC, stock and JiffyDOS ROMs) and a C64 Ultimate with a physical 1541. A 1571
 > or a 1581 gets the KERNAL's LOAD.
+>
+> \* On a Drean (PAL-N) C64 the loader steps aside; LOAD and SAVE are the KERNAL's own.
 
 What the subhead rests on: obliterator918's table as read 2026-12-12 (plan-0.2 8.8 in the breadbox repo)
 and our cartridge DTBs of the same day (hardware-notes cacec09). Its limits are in the thread's report.
