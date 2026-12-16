@@ -31,6 +31,8 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
 - **Flex, never challenge** (owner, 2026-12-16). No "prove us wrong" framing anywhere: not on the disk, not
   in the README, the release note or the submission. We state our numbers; how others test them is their
   house and their rules, not ours to set or invite.
+  Clarified (owner, 2026-12-16): the onus is on someone else to disprove us, but we don't center that we
+  care. "We set a record, guy, go break it on your own time."
 - **Pushed unsquashed** (owner, 2026-12-16), to the mirror `github.com/sandmanbuzz/maiseyload-tcm`. When the
   loader goes out it goes with its full history, every
   step visible as evidence for the record claim: no squash, no rewrite. The owner decides when. One local
