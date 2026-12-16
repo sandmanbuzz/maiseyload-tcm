@@ -28,6 +28,9 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
 - **"Stock", not "vintage"** (owner, 2026-12-15). The README keeps "STOCK C64, STOCK 1541" with figures
   from a C64 Ultimate: it is a stock C64 configuration Commodore sells now, and the 1541 is stock for its
   period. Nothing on the disk claims a vintage C64; add no claim beyond "stock".
+- **Flex, never challenge** (owner, 2026-12-16). No "prove us wrong" framing anywhere: not on the disk, not
+  in the README, the release note or the submission. We state our numbers; how others test them is their
+  house and their rules, not ours to set or invite.
 - **Pushed unsquashed** (owner, 2026-12-16), to the mirror `github.com/sandmanbuzz/maiseyload-tcm`. When the
   loader goes out it goes with its full history, every
   step visible as evidence for the record claim: no squash, no rewrite. The owner decides when. One local
