@@ -17,20 +17,21 @@ ILOAD_ROM = 0xF4A5
 
 
 class Release(unittest.TestCase):
-    NAME, FILE, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MAISEYLOAD-ON", "BUILD TEST"
+    NAME, FILE, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MANXLOAD/TCM", "BUILD TEST"
+    NOTE = "MANX: SCREEN ON"
     ART = ["================", "IN MEMORY OF", " MOUSE", "================"]
 
     def test_autostart_list_and_reload(self):
         r = reldisk.hook_build()
         img, ents = reldisk.build(self.NAME, self.BUILD, r["prg"], readme_text=b"HELLO\r", art=self.ART,
-                                  file=self.FILE, on=(self.ON, reldisk.hook_prg(scron=True)))
+                                  file=self.FILE, on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
         self.run_disk(img, ents, self.FILE, r)
 
     def test_screen_on(self):
-        """The screen-on build as a user picks it: LOAD"MAISEYLOAD-ON",8,1 by hand (it is second), RUN, then
+        """The screen-on build as a user picks it: LOAD"MANXLOAD/TCM",8,1 by hand (it is second), RUN, then
         the same LOAD again through it."""
         on = reldisk.hook_build(scron=True)
-        img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), file=self.FILE, on=(self.ON, on["prg"]))
+        img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), file=self.FILE, on=(self.ON, on["prg"], self.NOTE))
         self.run_disk(img, ents, self.ON, on, first=self.ON.lower())
 
     def test_readme(self):
@@ -127,7 +128,7 @@ class Release(unittest.TestCase):
         files, and the art is still listed after."""
         img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                   readme_text=b"HELLO\r", art=self.ART, file=self.FILE,
-                                  on=(self.ON, reldisk.hook_prg(scron=True)))
+                                  on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)
@@ -159,7 +160,7 @@ class Release(unittest.TestCase):
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
         img, ents = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                   readme_text=reldisk.story(subs), art=self.ART, file=self.FILE,
-                                  on=(self.ON, reldisk.hook_prg(scron=True)))
+                                  on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)

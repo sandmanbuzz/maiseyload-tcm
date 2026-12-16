@@ -8,13 +8,13 @@ ASCII cannot silently turn into other glyphs. DEL entries are locked (`DEL<`, ty
 
 CLI:
     python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --build "BUILD 1E3F" \\
-        [--file MAISEYLOAD/TCM] [--prg PATH] [--on-file MAISEYLOAD-ON [--on-prg PATH]]
+        [--file MAISEYLOAD/TCM] [--prg PATH] [--on-file MANXLOAD/TCM [--on-prg PATH] [--on-note "MANX: SCREEN ON"]]
         [--readme PATH | --typer] [--readme-text PATH | --story --ratio 20 --load 8,174 --save 3,079] [--art PATH]
 --typer puts our reader (release/typer.s) as README; --story writes README TEXT from release/readme.txt, its @KEY@
 from --name, --build, --on-file and the two figures, which have no default: they come from the tagged
 PRG's claim run.
 --prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), second
-on the disk. --art is a text file, one line per entry
+on the disk, with --on-note as a DEL line right under it, saying what it is. --art is a text file, one line per entry
 (blank lines skipped). Prints {"out", "entries": [[type, blocks, name], ...]}."""
 import argparse
 import json
@@ -52,11 +52,15 @@ def pet(text):
 
 def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=None, on=None):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
-    disk's; file, the first file's (default: name); on, (name, PRG) of the screen-on build, second."""
+    disk's; file, the first file's (default: name); on, (name, PRG[, note]) of the screen-on build, second,
+    and note a DEL line right under it."""
     d = d64lay.Disk(name=pet(name), ident=ID)
     d.add(pet(file or name), prg)
     if on:
         d.add(pet(on[0]), on[1])
+        if len(on) > 2 and on[2]:
+            d.entry(del_entry(pet(on[2])))
+            d.ents.append(on[2])
     d.entry(del_entry(pet(build_line)))
     d.ents.append(build_line)
     if readme:
@@ -181,7 +185,8 @@ def main(argv=None):
     ap.add_argument("--file", help="the first file's name (default: --name), e.g. MAISEYLOAD/TCM")
     ap.add_argument("--build", required=True, help="the build line, e.g. BUILD 1E3F")
     ap.add_argument("--prg", help="the product PRG (default: the hook, built from this tree)")
-    ap.add_argument("--on-file", help="the screen-on build's name, e.g. MAISEYLOAD-ON (none: not on the disk)")
+    ap.add_argument("--on-file", help="the screen-on build's name, e.g. MANXLOAD/TCM (none: not on the disk)")
+    ap.add_argument("--on-note", help="a DEL line under the screen-on build, e.g. \"MANX: SCREEN ON\"")
     ap.add_argument("--on-prg", help="the screen-on build's PRG (default: built from this tree)")
     ap.add_argument("--readme", help="the README typer PRG")
     ap.add_argument("--readme-text", help="the README text, written as a SEQ file")
@@ -201,8 +206,8 @@ def main(argv=None):
         with open(a.art, encoding="ascii") as f:
             art = [ln.rstrip("\n") for ln in f if ln.strip()]
     try:
-        if a.on_prg and not a.on_file:
-            raise ValueError("--on-prg needs --on-file")
+        if (a.on_prg or a.on_note) and not a.on_file:
+            raise ValueError("--on-prg and --on-note need --on-file")
         if a.typer and a.readme or a.story and a.readme_text:
             raise ValueError("--typer with --readme, or --story with --readme-text")
         if a.story and not (a.ratio and a.load and a.save):
@@ -212,7 +217,7 @@ def main(argv=None):
             subs["ONFILE"] = a.on_file
         readme = typer_prg() if a.typer else rd(a.readme) if a.readme else None
         text = story(subs) if a.story else rd(a.readme_text) if a.readme_text else None
-        on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True)) if a.on_file else None
+        on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True), a.on_note) if a.on_file else None
         img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
                           readme, text, art, a.file, on)
     except (ValueError, AssertionError) as e:

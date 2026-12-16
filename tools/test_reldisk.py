@@ -35,9 +35,10 @@ class RelDisk(unittest.TestCase):
 
     def test_screen_on_second(self):
         on = b"\x01\x08" + bytes(range(256)) * 2
-        img, ents = reldisk.build("Z", "B", self.PRG, file="Z/TCM", on=("Z-ON/TCM", on))
+        img, ents = reldisk.build("Z", "B", self.PRG, file="Z/TCM", on=("Z-ON/TCM", on, "Z: SCREEN ON"))
         self.assertEqual(d64lay.validate(bytearray(img)), [])
-        self.assertEqual([(t, n) for t, _, n in ents], [(0x82, b"Z/TCM"), (0x82, b"Z-ON/TCM"), (0xC0, b"B")])
+        self.assertEqual([(t, n) for t, _, n in ents],
+                         [(0x82, b"Z/TCM"), (0x82, b"Z-ON/TCM"), (0xC0, b"Z: SCREEN ON"), (0xC0, b"B")])
         self.assertEqual(d64lay.chain_of(bytearray(img), b"Z-ON/TCM")[1], on)
 
     def test_second_directory_block(self):
@@ -46,7 +47,7 @@ class RelDisk(unittest.TestCase):
         self.assertEqual([n for _, _, n in ents][-1], b"L11")
         self.assertEqual(len(ents), 14)
 
-    SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MAISEYLOAD-ON"}
+    SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MANXLOAD/TCM"}
 
     def test_story(self):
         t = reldisk.story(self.SUBS)

@@ -42,19 +42,21 @@ runs it in VICE. In directory order:
 | entry | type | what |
 |---|---|---|
 | `MAISEYLOAD/TCM` | PRG | the hook (RES, BST). First, so `LOAD"*",8,1` and `RUN` installs it. |
-| `MAISEYLOAD-ON` | PRG | the screen-on build (`ldtool.py --hook --screen-on`) |
+| `MANXLOAD/TCM` | PRG | the screen-on build (`ldtool.py --hook --screen-on`) |
+| `MANX: SCREEN ON` | DEL< | what the line above is, for a reader of the directory alone |
 | `BUILD ...` | DEL< | the build line: version and short hash |
 | `README` | PRG | our typer (`release/typer.s`) |
 | `README TEXT` | SEQ | the story (`release/readme.txt`) |
 | art lines | DEL< | the directory art, one entry a line, `{xx}` for graphics bytes |
 
-The name is the owner's, committed 2026-12-15: `MAISEYLOAD/TCM`. The -ON file's name is a working
-choice (`MAISEYLOAD-ON`): `MAISEYLOAD-ON/TCM` is 17 bytes, one over the limit. Names are at most 16 PETSCII
+The name is the owner's, committed 2026-12-15: `MAISEYLOAD/TCM`. The -ON file is `MANXLOAD/TCM` (owner, 2026-12-16:
+Maisey is a tuxedo Manx, no tail). The name alone does not say it is the screen-on build, so a DEL line
+under it does (`--on-note`; its wording is a working choice). Names are at most 16 PETSCII
 bytes; `reldisk.pet` refuses lower case and the ASCII characters PETSCII draws as other glyphs.
 
 ```sh
 python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --file MAISEYLOAD/TCM \
-    --prg <tagged hook PRG> --on-file MAISEYLOAD-ON --on-prg <tagged -ON PRG> \
+    --prg <tagged hook PRG> --on-file MANXLOAD/TCM --on-prg <tagged -ON PRG> --on-note "MANX: SCREEN ON" \
     --build "BUILD <hash>" --typer --story --ratio <x> --load <B/s> --save <B/s> --art art.txt
 ```
 
