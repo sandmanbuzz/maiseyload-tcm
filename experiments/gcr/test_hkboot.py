@@ -36,7 +36,7 @@ NAME, FILE, HOOK, ON, NOTE, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MAISEYLOAD/
 ART = ["================", "IN MEMORY OF", " MOUSE", "================"]
 # what an install leaves, read from RAM (bank ram) after READY
 REGIONS = ((0x02a7, 0x02ff), (0x0330, 0x033b), (0xd000, 0xffff))
-HOOKCFG = {k: int(v, 16) for k, v in re.findall(r"^(REC|DEST) += \$([0-9a-f]+)", open(
+HOOKCFG = {k: int(v, 16) for k, v in re.findall(r"^(UT4|REC|DEST) += \$([0-9a-f]+)", open(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "hookcfg.inc")).read(), re.M)}
 HOOKCFG["BUFP"] = HOOKCFG["DEST"] * 256
 
@@ -327,10 +327,11 @@ class HkBoot(unittest.TestCase):
             # the reinstall: the hook's own run-time state (what its last LOADs left, v_wimg and the like)
             # is not the installer's; skip what today's reinstall changed against today's first install
             run = res["today"][1][lo] if k == 2 else x
-            # and the LOAD's own scratch (hookcfg.inc: REC, the records, up to BUFP's page, the last block):
-            # what the last LOAD read there, which the reinstall's two LOADs (the stage's, then the hook's)
-            # leave otherwise than today's one (JiffyDOS both: $FEE1)
-            scr = range(HOOKCFG["REC"], HOOKCFG["BUFP"] + 256) if k == 2 else ()
+            # and the LOAD's own scratch (UT4's next page: ld.s's per-LOAD arrays from l0, then hookcfg.inc's
+            # REC, the records, up to BUFP's page, the last block): what the last LOAD left there, which the
+            # reinstall's two LOADs (the stage's, then the hook's) leave otherwise than today's one (JiffyDOS
+            # both: $FEE1)
+            scr = range(HOOKCFG["UT4"] + 0x100, HOOKCFG["BUFP"] + 256) if k == 2 else ()
             diff = [lo + i for i in range(len(x)) if x[i] != y[i] and lo + i not in (frm, frm + 1) and run[i] == x[i]
                     and lo + i not in scr]
             for d in diff:
