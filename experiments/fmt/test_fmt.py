@@ -148,7 +148,8 @@ class E3(unittest.TestCase):
         shutil.copy(img, im)
         res["full"] = dos(im, 'print#15,"n0:hello,xy"')
         res["quick2"] = dos(im, 'print#15,"n0:again"')
-        self.assertEqual(res, {"quick": True, "full": True, "quick2": True})
+        # the DOS's quick N0: refuses a disk without a DOS-version-A BAM (error 73, 6828b8c), so fmtprg writes a stub
+        self.assertEqual(res, {"quick": False, "full": True, "quick2": True})
 
 
 class E4(unittest.TestCase):

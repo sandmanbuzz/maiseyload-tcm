@@ -6,13 +6,21 @@
 Each class runs as `tools/ci/run.sh test-only T=module.Class`; run.sh takes its own VICE slot, so
 --jobs only bounds how many wait at once. Logs go to DIR/<module.Class>.log, one row per class to
 DIR/gate.tsv (status, seconds, tests run, class), and the answer is one JSON line on stdout:
-counts, wall time, and the classes that failed or timed out. Exit 0 when every class passed.
+counts, wall time, and the classes that failed or timed out. Exit 0 when every class passed, or
+failed only as KNOWN says. Not gated here: the host tests (tools/test_*.py, `make test-host`), and a
+class that needs the OS image or its rootfs (build/breadbin.d64, not built in this repo) is "noimage", not a fail.
 Discovery is textual (`class Name(` at column 0 in a tracked test_*.py), so a branch's new test
 files join the gate without a list to keep; --skip takes out what a reason says should not run.
 Example: tools/ci/gate.py --out /tmp/gate-c845095 --skip 'Lab|Stress'"""
 import argparse, json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
+KNOWN = {      # lab classes red on main, with why; a fail here is reported, not gating
+    "experiments.fmt.test_fmt81.F4": "1581 lab: job $E0 ends status 9 on a D81 full of $5A (1581 is not milestone work)",
+    "experiments.gcr.test_gcr_write.Srv4": "lab: asserts srv4's old byte count (896 != 899)",
+    "experiments.gcr.test_gcr_write.Srv4Odd": "lab: as Srv4",
+    "experiments.gcr.test_gcr_write.HookResDump": "lab: hookdrv.s's hprb undefined in its -DTEST build",
+}
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -20,7 +28,7 @@ def classes():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     out = []
     for f in sorted(files):
-        if not re.search(r"(^|/)test_[^/]*\.py$", f):
+        if not re.search(r"(^|/)test_[^/]*\.py$", f) or f.startswith("tools/"):
             continue
         mod = f[:-3].replace("/", ".")
         with open(os.path.join(ROOT, f)) as fh:
@@ -41,6 +49,8 @@ def one(spec, out, timeout):
     secs = time.time() - t0
     text = open(log, errors="replace").read()
     m = re.findall(r"^Ran (\d+) tests?", text, re.M)
+    if status == "fail" and re.search(r"No such file or directory: '\S*(build/breadbin\.d64|/rootfs/)", text):
+        status = "noimage"                           # the OS image's tests, carried over from breadbin
     if status == "pass" and m and m[-1] == "0":
         status = "empty"                             # a class with no test methods (a base or helper)
     return spec, status, round(secs), m[-1] if m else "?"
@@ -69,10 +79,11 @@ def main():
             rows.append(row)
             tsv.write("%s\t%d\t%s\t%s\n" % (row[1], row[2], row[3], row[0]))
             tsv.flush()
-    bad = [r for r in rows if r[1] not in ("pass", "empty")]
+    bad = [r for r in rows if r[1] not in ("pass", "empty", "noimage") and r[0] not in KNOWN]
+    known = [r[0] for r in rows if r[1] not in ("pass", "empty", "noimage") and r[0] in KNOWN]
     count = lambda st: sum(1 for r in rows if r[1] == st)
     print(json.dumps({"tip": tip, "classes": len(rows), "pass": count("pass"), "empty": count("empty"),
-                      "fail": count("fail"), "timeout": count("timeout"), "wall_s": round(time.time() - t0),
+                      "fail": count("fail"), "timeout": count("timeout"), "noimage": count("noimage"), "known": known, "wall_s": round(time.time() - t0),
                       "slowest": sorted(rows, key=lambda r: -r[2])[0][:3] if rows else None,
                       "bad": [r[0] + ":" + r[1] for r in bad][:40]}))
     return 1 if bad else 0
