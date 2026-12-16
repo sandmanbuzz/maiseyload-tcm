@@ -3055,7 +3055,7 @@ class Hook(unittest.TestCase):
         return int(m.group(1), 16)
 
     def test_stale(self):
-        """$22 wrong between LOADs (poked into drive 8: the parked track +1, -1, +2, -2, then 0): each LOAD
+        """$22 wrong between LOADs (hand leaves it 0; poked into drive 8: track 9 +1, -1, +2, -2, then 0): each LOAD
         byte-exact, by the fast path or a fallback (the head off: 18/0's check, reason 10), and the next LOAD
         with $22 left alone takes the fast path again."""
         v, r, prg = self.start("stale" + ("15" if self.RG15 else ""))
@@ -3068,7 +3068,8 @@ class Hook(unittest.TestCase):
             park = self.dmem(v, 0x22)
             print("hook stale: $22 %d after QUIT, the file's last track %d" % (park, r["chain"][-1][0]),
                   file=sys.stderr)
-            self.assertTrue(0 < park <= 17, "quit5's park: $22 %d" % park)
+            self.assertEqual(park, 0, "hand's park: $22 %d (0: the next LOAD's I0 reads a header)" % park)
+            park = 9                                    # where hand parks the head (zone 1)
             for d in (1, -1, 2, -2, None):
                 t = 0 if d is None else park + d
                 what = "stale $22 %d" % t
