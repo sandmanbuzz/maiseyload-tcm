@@ -843,8 +843,8 @@ r8:     lda #8                  ; the chain is broken (a loop, a link off the di
 
 .ifdef HOOK
 ; hdir: a directory record (HOOK: no I0, no M-R; fast2.md lane G). The disk's ID comes in the same command
-; as the first directory block: 18/0, decoded and its XOR checked, must link to 18/1 and carry in $A2, $A3
-; the ID its own header gives (hk ^ 0 ^ 18): then idx, idk 1; a different one: idk $80 (idck falls back).
+; as the first directory block: 18/0, decoded and its XOR checked, must link to 18/1; its header gives
+; the ID (hk ^ 0 ^ 18): idx, idk 1. Not a BAM: idk $80 (idck falls back). The BAM's $A2/$A3 is not read.
 ; Any other sector: its header's checksum kept (dhk), checked by idck once idx is known; then dacc.
 hdir:   lda s
         bne hd5
@@ -869,16 +869,11 @@ hd1:    ldx BLK,y
         lda BLK + 1
         cmp #1
         bne hd8
-        lda hkw
-        eor trk
+        lda hkw                 ; the disk's ID from 18/0's own header, never the BAM's $A2/$A3: a cracked
+        eor trk                 ; or edited disk's BAM ID (blanked, or another) is not its headers'
 .ifdef BADID
-        eor #1                  ; lab: a BAM whose ID is not the headers'
+        eor #1                  ; lab: an ID that is not the other headers' (a mixed-ID track 18)
 .endif
-        sta xs
-        lda BLK + $a2
-        eor BLK + $a3
-        cmp xs
-        bne hd8
         sta idx
         inc idk
         jmp aex
@@ -1897,7 +1892,7 @@ sdd02:  .byte 0
 hid:    .res 6
 idx:    .byte 0
 .ifdef HOOK
-idk:    .byte 0                 ; 0 the ID not known yet, 1 known (idx), $80 18/0's not the headers'
+idk:    .byte 0                 ; 0 the ID not known yet, 1 known (idx), $80 18/0 not a BAM
 dhk:    .res 19                 ; the directory's header checksums (hdir, idck)
 .endif
 trk:    .byte 0
