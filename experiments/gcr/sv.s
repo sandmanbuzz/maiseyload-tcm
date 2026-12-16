@@ -121,7 +121,13 @@ v_m1:     lda $69                 ; the DOS's interleave, for v_wfix
         lda $024f               ; buffers 0 and 1 ours (the writer): neither the OPEN nor a write buffer lands there
         ora #3
         sta $024f
-        rts
+        sta $0100               ; (A not 0) No drive 1, and no disk change pending there ($1D), so this OPEN's
+        inc $00                 ; search keeps off it. "Drive 1 not ready" is $FF,X: $0100 in the 1541-II ROM; in
+        lsr $1d                 ; the original 1541's and JiffyDOS's the zero page wraps to $00, job 0's slot (a
+        rts                     ; status, 0 to $0F: never 0 after the INC, never a job). Fresh from its reset
+                                ; (srv5's hand before this SAVE, a power-on) the DOS tries drive 1 once, in its first
+                                ; search: that made the dead BAM buffer after v_m0 had run (v_m0's notes), so under
+                                ; JiffyDOS the SAVE after a LOAD was fast and the one after it the ROM's
 v_m1e:
         .org v_m1i + (v_m1e - v_m1)
 v_mui:
