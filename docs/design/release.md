@@ -28,7 +28,8 @@ and its typer, the directory art, branding, and the leaderboard submission (owne
 - **"Stock", not "vintage"** (owner, 2026-12-15). The README keeps "STOCK C64, STOCK 1541" with figures
   from a C64 Ultimate: it is a stock C64 configuration Commodore sells now, and the 1541 is stock for its
   period. Nothing on the disk claims a vintage C64; add no claim beyond "stock".
-- **Pushed unsquashed** (owner, 2026-12-16). When the loader goes out it goes with its full history, every
+- **Pushed unsquashed** (owner, 2026-12-16), to the mirror `github.com/sandmanbuzz/maiseyload-tcm`. When the
+  loader goes out it goes with its full history, every
   step visible as evidence for the record claim: no squash, no rewrite. The owner decides when. One local
   squash came before this decision (3499450, the hater fixes); its three original commits are kept on the
   branch `release/pkg-presquash` so they can go out too.
