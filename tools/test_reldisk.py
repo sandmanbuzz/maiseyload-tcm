@@ -137,6 +137,9 @@ class RelDisk(unittest.TestCase):
         self.assertEqual(p[:2], b"\x01\x08")
         self.assertIn(b"\x9e2061\x00", p)
         self.assertIn(b"README TEXT,S,R", p)
+        import ldboot
+        self.assertIn(b"M-R\x86\xd5\x03" + ldboot.SIG, p, "the typer's 1541 check is the stage's")
+        self.assertIn(b"M-W\x7e\x00\x01\x00", p, "the typer clears the DOS's last-LOAD track")
         self.assertLess(len(p), 254 * 6)
 
     def test_names_refused(self):

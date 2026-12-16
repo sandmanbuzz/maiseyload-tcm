@@ -51,7 +51,8 @@ t0:     lda hello,x             ; clear, the case switch locked
         cpx #8
         bcs t1
         ldx #8
-t1:     lda #LF
+t1:     stx dev
+        lda #LF
         ldy #LF
         jsr SETLFS
         jsr OPEN
@@ -96,7 +97,41 @@ out:    jsr CLRCHN
         lda #$09                ; the case switch unlocked
         jsr CHROUT
         lda #LF
+        jsr CLOSE
+        lda #mrd_n              ; a 1541 (release/stage.s's check: its ROM at $D586) forgets README as the
+        ldx #<mrd               ; last file loaded, so LOAD"*" is the first file again; other drives are
+        ldy #>mrd               ; left alone
+        jsr c15
+        bcs x9
+        ldx #15
+        jsr CHKIN
+        bcs x9
+        ldx #0
+x0:     stx row
+        jsr CHRIN
+        ldx row
+        cmp sig,x
+        bne x9
+        inx
+        cpx #3
+        bne x0
+        jsr CLRCHN
+        lda #15
+        jsr CLOSE
+        lda #mwr_n
+        ldx #<mwr
+        ldy #>mwr
+        jsr c15
+x9:     jsr CLRCHN
+        lda #15
         jmp CLOSE
+; c15: the command channel opened with the command at YX, A bytes
+c15:    jsr SETNAM
+        lda #15
+        ldx dev
+        tay
+        jsr SETLFS
+        jmp OPEN
 ; page: the prompt, a key, a clear screen (C: RUN/STOP)
 page:   jsr CLRCHN              ; GETIN reads the keyboard only with the file not the input
         ldx #0
@@ -126,6 +161,12 @@ more:   .byte $12, " any key: more  run/stop: out ", $92   ; ASCII lower case: P
 more_n  = * - more
 fn:     .byte "README TEXT,S,R"
 fn_n    = * - fn
+mrd:    .byte "M-R", $86, $d5, 3
+mrd_n   = * - mrd
+sig:    .byte $a9, $80, $d0     ; ldboot.SIG: stock 1541, 1541-II, JiffyDOS 1541-II
+mwr:    .byte "M-W", $7e, 0, 1, 0   ; the DOS's last-LOAD track ($7E, 0 from power-on; set by a SA 0/1 open
+mwr_n   = * - mwr               ; at $D9EF): 0, "*" the first file. I does not clear it
+dev:    .byte 8
 row:    .byte 0
 st:     .byte 0
 font:   .incbin "hoshi.chr"        ; sfont.charset(release/hoshi.png); tools/test_reldisk.py checks it
