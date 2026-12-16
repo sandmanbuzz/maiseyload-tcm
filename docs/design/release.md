@@ -104,12 +104,12 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   `release/readme.txt`, which is not in the hook PRG, so it need not land before the tag.
 - Typer music: the owner is looking for a tune that fits and can be redistributed; none is an option. The
   typer is silent today.
-- The README's glyph set. The typer (`release/typer.s`) is done and tested in VICE; it clears the screen and
-  locks the upper case/graphics set, and `reldisk.story` takes only $20-$5D, so the README is all capitals
-  today. Mixed case for the personal words (the lower/upper set, with the ASCII-to-PETSCII case swap in
-  `story`) or a font of our own is not built. Candidate fonts: the CC0 Grafx2 8-bit collection
-  (https://opengameart.org/content/the-collection-of-8-bit-fonts-for-grafx2-r2), 17 of its fonts are 8x8;
-  `tools/sfont.py --sheet` draws them as a C64 screen would. The owner reviews and picks.
+- The README's glyph set: **Hoshi** (owner, 2026-12-16), from the CC0 Grafx2 8-bit font collection
+  (https://opengameart.org/content/the-collection-of-8-bit-fonts-for-grafx2-r2). `release/hoshi.png` is the
+  font as published; `release/hoshi.chr` is the C64 lower/upper set `tools/sfont.py` makes of it, which the
+  typer includes (`tools/test_reldisk.py` checks the two agree). Black border and background, colour 15
+  text. Done in code; the owner is trying it in VICE. Leaving the typer gives the ROM's lower/upper set back
+  (the font lives at $3000, in BASIC memory).
 
 ## The submission note (draft; the owner sends it)
 
