@@ -709,36 +709,6 @@ h7e:    bit hst
         ldy #7
         jmp kcmd
 .endif
-ctab:
-ci0:    .byte "I0"
-c7e:    .byte "M-W", $7e, $00, $01, $00
-cmr:    .byte "M-R", $22, $00, 1
-cmw:    .byte "M-W", $00, $05, $00
-cme:    .byte "M-E", $00, $05
-.ifdef H81
-cmt:    .byte "M-R", $e9, $a6, 1
-.else
-cmt:    .byte "M-R", $c6, $e5, 1
-.endif
-bo:     .byte 0, 0
-bn:     .byte 0, 0
-kst:    .byte 0, 0
-
-; hstop (cmd's): RUN/STOP between commands, read from the keyboard (IRQs are off): QUIT, the state back,
-; the DOS back, and BREAK as the ROM's ILOAD answers it (C set, A 0; the keyboard buffer emptied)
-hstop:  lda $dc01
-        bpl hst1
-        rts
-hst1:    ldx hsp
-        txs
-        lda #9                  ; rst 9: RUN/STOP
-        sta rst
-        jsr hqd
-        lda #0
-        sta $c6
-        sec
-        clv
-        jmp hout
 
 ; rok: every block in: the end, QUIT, the state back, the DOS back, LOADING, and the ROM's answer
 rok:    ldx #4
@@ -837,36 +807,6 @@ ho2:    lda hvec,x
         plp
         rts
 
-; hqd: QUIT, the state back (hrest), the DOS back (dwait: its C); hrd: without the QUIT
-hqd:    jsr quit
-hrd:    jsr hrest
-        jmp dwait
-
-; hrest: the KERNAL's state back: CIA 1 timer A (the jiffy IRQ; h4 ran both timers from $FFFF) from the latch
-; IOINIT sets and the control registers as they were (force load), the bus port, IRQs still off
-hrest:  sei
-        lda $02a6
-        beq hr1
-        lda #$25                ; PAL: $4025
-        ldx #$40
-        bne hr2
-hr1:    lda #$95                ; NTSC: $4295
-        ldx #$42
-hr2:    sta $dc04
-        stx $dc05
-        lda hcra
-        ora #$10
-        sta $dc0e
-        lda hcrb
-        and #$ef
-        sta $dc0f
-        lda $dc0d
-        lda sdd00
-        sta $dd00
-        lda sdd02
-        sta $dd02
-        rts
-
 .ifdef RES
 ; hprb: srv5 there? DATA held alone; srv5 (idle, or out after a quiet bus) holds CLK within a poll, then
 ; DATA released; CLK released when srv5 saw that (deaf now: ATN ignored for 128 quiet polls, about 4.6 ms).
@@ -921,15 +861,6 @@ hrti:
 .ifdef BST
 nmf:    .byte 0
 .endif
-hvx:    .word hrti, $fce2, hrti ; NMI, (reset: the ROM's), IRQ
-hv:     .byte $40
-hsp:    .byte 0
-hsa:    .byte 0
-hz:     .res 5
-hcra:   .byte 0
-hcrb:   .byte 0
-hmd:    .byte 0                 ; 0 a load, $80 a save (the stub's X)
-hst:    .byte 0                 ; bit 7 clear: a name of "*" (hm5; h7e)
-hd11:   .byte 0
-hd15:   .byte 0
-hvec:   .res 6
+.ifndef HDATP                   ; the data (hookdat.s): in h4's page-align pad when it fits
+        .include "hookdat.s"
+.endif

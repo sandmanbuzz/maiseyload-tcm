@@ -15,6 +15,7 @@ IMGB  = $d000                   ; boot.s, then srv5's record stream, under I/O
 STUB  = $02a7                   ; the ILOAD stub and the KERNAL trampoline ($02A7-$02FF)
 SIG0  = $b4                     ; the resident part's first two bytes, checked by the stub
 SIG1  = $d1
+HDATN = 66                      ; hookdat.s's size (h4.s puts it in U's page-align pad if it fits)
 .ifdef BENCH
 log   = $ff00                   ; blog's command log (196 bytes, below $FFFA)
 .endif

@@ -724,6 +724,7 @@ v_st:   .byte 0                 ; ST at the end
 svend:                          ; the code hsv copies (SVP pages); the drive images stay under I/O (v_up reads them there)
 SVN     = svend - svo
 SVP     = (SVN + 255) / 256
+.assert svend <= BUFP, error, "sv: the SAVE's code (svtb last) into BUFP's page (v_enc's tables, the variables)"
 .assert UT1 + SVP * 256 <= $ff00, error, "sv: hsv's whole-page copy past $FEFF (v_enc at $FF00; BUFP and REC idle in a SAVE)"
 
 ; The writer (drive 8, $0300; fast2-save-plan.md, "Writer A")
