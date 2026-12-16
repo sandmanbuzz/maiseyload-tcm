@@ -48,35 +48,52 @@ hm1:    dex
 hpv:    ldx hmd                 ; V: the original ILOAD or ISAVE (X the mode)
         bit hv
         rts
-hm2:    ldy #0                  ; the name into pat ($A0 after it): no drive, no type or mode (':' ','), no
-hm3:    kcall gnm                ; directory ('$'), no '@', no "*" alone (the DOS's last file). A SAVE may
-        cmp #','                ; name a drive and replace ("@0:", "0:": its OPEN's to read; sv.s checks for
-        beq hpv                 ; wildcards), not a type or mode
+hm2:    ldx #15                 ; the name into pat ($A0 after it): no type or mode (','), no drive but 0 (a
+        lda #$a0                ; LOAD's ":" or "0:" dropped), no directory ('$'), no '@'. A SAVE may name a
+hm2a:   sta pat,x               ; drive and replace ("@0:", "0:": its OPEN's to read; sv.s checks for
+        dex                     ; wildcards), not a type or mode
+        bpl hm2a
+        lda #<pat
+        sta hm3s + 1
+        ldy #0
+hm3:    kcall gnm
+        cmp #','
+        beq hpv
         bit hmd
         bmi hm3s
         cmp #':'
-        beq hpv
+.ifdef H81
+        beq hpv                 ; (k81k sends $b7 bytes of pat)
+.else
+        bne hm3s
+        tya
+        beq hm3d                ; ":"
+        cpy #1                  ; "0:" (pat '0'; "::" leaves pat's $A0 there)
+        bne hpv
+        lda pat
+        cmp #'0'
+        bne hpv
+        tya
+hm3d:   eor #$ff                ; hm3s's base pat - Y - 1 (C set: the cmp's), the next byte to pat
+        adc #<(pat - 1)
+        sta hm3s + 1
+        bne hm3t
+.assert <pat >= 3 && >(pat - 2) = >pat, error, "hook: hm3s's base"
+.endif
 hm3s:   sta pat,y
-        iny
+hm3t:   iny
         cpy $b7
         bne hm3
-        lda #$a0
-hm4:    cpy #16
-        beq hm5
-        sta pat,y
-        iny
-        bne hm4
-hm5:    bit hmd
+hm5:    lda pat                 ; hst bit 7 clear: "*" (or "*X", ":*", "0:*"): the first match, as after the
+        eor #'*'                ; drive's reset, never the DOS's last file (owner, 2026-12-16); its ROM LOAD
+        cmp #1                  ; the same (h7e)
+        ror hst
+        bit hmd
         bmi hm6
-        lda pat
+        eor #'*'
         cmp #'$'
         beq hpv
         cmp #'@'
-        beq hpv
-        cmp #'*'
-        bne hm6
-        lda pat + 1
-        cmp #$a0
         beq hpv
 hm6:
 .ifdef RES
@@ -97,9 +114,10 @@ hm6b:
 .ifdef RES
         jsr hdef
 .endif
+        jsr h7e
         lda #11
         sta rst
-        bne hpv
+        jmp hpv
 hm9:
 .ifdef RES
         lda hrs                 ; srv5 resident: drive 8 is a 1541 (it ran srv5)
@@ -111,8 +129,7 @@ hm9:
 .endif
         jsr hty                 ; not a 1541 (a 1581 would run boot.s as 6502 code from its buffer RAM): the
         bcc hm9z                ; original ILOAD or ISAVE, rst 12
-hm9n:
-        lda #12
+hm9n:   lda #12
         sta rst
         jmp hpv
 hm9z:   lda $d015               ; ours from here: the screen and the sprites off for the LOAD or SAVE (no bad
@@ -394,6 +411,7 @@ kboot:  lda #0
         bne kf0
         cmp hid + 1
         beq kb0
+kbf:
 kf0:    lda $90
         sta kst + 1
         sec
@@ -436,10 +454,6 @@ kb4:    ldy bo
         lda $90
         bne kbf
         clc
-        rts
-kbf:    lda $90
-        sta kst + 1
-        sec
         rts
 ; hty: M-R $E5C6, 1 (the DOS ROM's version digit: '4' on the 1541 family, hardware-notes busscan). C set: drive 8
 ; is not a 1541, or did not answer
@@ -670,8 +684,17 @@ cio:    kcall CIOUT
         rts
 unl:    kcall UNLSN
         rts
+; h7e: a "*" LOAD the ROM takes: M-W $7E 0 first, so the DOS searches the directory (the first match), not
+; the last file's track and sector ($7E, $026F; set by any ROM LOAD, cleared only by the drive's reset)
+h7e:    bit hst
+        bmi h7e9
+        ldx #c7e - ctab
+        ldy #7
+        jmp kcmd
+h7e9:   rts
 ctab:
 ci0:    .byte "I0"
+c7e:    .byte "M-W", $7e, $00, $01, $00
 cmr:    .byte "M-R", $22, $00, 1
 cmw:    .byte "M-W", $00, $05, $00
 cme:    .byte "M-E", $00, $05
@@ -770,7 +793,8 @@ hfb1:    jsr hrest
         sec
         clv
         jmp hout
-hpass:  lda hsa                 ; the original ILOAD reads the secondary address again
+hpass:  jsr h7e
+        lda hsa                 ; the original ILOAD reads the secondary address again
         sta $b9
         lda #0
         sta $90
@@ -890,6 +914,7 @@ hz:     .res 5
 hcra:   .byte 0
 hcrb:   .byte 0
 hmd:    .byte 0                 ; 0 a load, $80 a save (the stub's X)
+hst:    .byte 0                 ; bit 7 clear: a name of "*" (hm5; h7e)
 hd11:   .byte 0
 hd15:   .byte 0
 hvec:   .res 6
