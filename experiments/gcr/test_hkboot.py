@@ -61,6 +61,7 @@ class HkBoot(unittest.TestCase):
     RESTORE = False         # the reinstall after RESTOR's vectors (HkBootRestore)
     DIAG = False           # print which check the reinstall's stage stops at
     PLAIN = True            # also the hook PRG by name from the staged disk (JiffyDOS users)
+    DECLINE = False         # the installer declines (PAL-N): the reload is the ROM's
     MOVED = False           # the stage built for one layout, the hook elsewhere (a file copy)
 
     @classmethod
@@ -184,6 +185,7 @@ class HkBoot(unittest.TestCase):
             t["vars"] = m.mem(0x002b, 8).hex()
             self.reload(m, t, "", L, prg, staged)
             t["iload"] = m.mem(0x0330, 2).hex()
+            t["isave"] = m.mem(0x0332, 2).hex()
             t["blocks"] = [n for _, n, nm in ents if nm == (HOOK if staged else FILE).encode()][0]
             t["stage_blocks"] = [n for _, n, nm in ents if nm == FILE.encode()][0]
             if self.AGAIN:      # the README's reinstall: LOAD"MAISEYLOAD/TCM",8,1 and RUN with the hook in
@@ -265,8 +267,12 @@ class HkBoot(unittest.TestCase):
             inst2 = t.pop("inst2", None)
             print("hkboot %s %s: %s" % (self.__class__.__name__, tag, {k: (round(sec(v), 3) if k.startswith("t_") else v)
                                                                        for k, v in t.items()}), file=sys.stderr)
-            self.assertEqual(t["rst"], 0, "%s: the reload declined (reason %d)" % (tag, t["rst"]))
-            self.assertEqual(t["nacc"], t["blocks"], "%s: the reload's walk" % tag)
+            if self.DECLINE:    # PAL-N: the installer leaves ILOAD the ROM's, and the ROM's LOAD is exact
+                self.assertEqual(t["iload"], "a5f4", "%s: ILOAD after the install" % tag)
+                self.assertEqual(t["isave"], "edf5", "%s: ISAVE after the install" % tag)
+            else:
+                self.assertEqual(t["rst"], 0, "%s: the reload declined (reason %d)" % (tag, t["rst"]))
+                self.assertEqual(t["nacc"], t["blocks"], "%s: the reload's walk" % tag)
             self.assertTrue(t["reload"], "%s: the reload's bytes" % tag)
             if staged:
                 self.assertEqual(t["flag"], self.FLAG, "the stage's fallback flag")
@@ -342,9 +348,11 @@ class HkBootNtsc(HkBoot):
 
 
 class HkBootDrean(HkBoot):
-    """PAL-N (65 cycles a line, 312 lines, 1.023 MHz): NTSC's read timing, by the frame's cycle count."""
+    """PAL-N (65 cycles a line, 312 lines, 1.023 MHz): the installer declines by the frame's cycle count (hookins.s's
+    clock; test_hkhammer.Drean was a silent misload with NTSC's timing), so the reload is the ROM's, exact."""
     EXTRA = RAM + ("-model", "drean")
     HZ = 1023440.0
+    DECLINE = True
     ONLY_NEW = True
     PLAIN = False
 
