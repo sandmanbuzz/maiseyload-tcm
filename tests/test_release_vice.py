@@ -98,7 +98,7 @@ class Release(unittest.TestCase):
     def test_readme_last_page(self):
         """A text of exactly two pages: the last line fills the second page, and the typer stays on it with
         no prompt for a third and no READY; a key there does not leave (owner, 2026-12-16), RUN/STOP does."""
-        lines = ["LINE %d" % i for i in range(1, 47)]
+        lines = ["LINE %d" % i for i in range(1, 49)]
         img, _ = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text="\r".join(lines).encode() + b"\r", file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
@@ -111,7 +111,7 @@ class Release(unittest.TestCase):
             v.type("run\n")
             v.wait_for("RUN/STOP: OUT", timeout=60)
             v.type(" ")
-            v.wait_for("line 46", timeout=60)
+            v.wait_for("line 48", timeout=60)
             time.sleep(3)
             v.type(" ")
             time.sleep(3)
@@ -119,7 +119,7 @@ class Release(unittest.TestCase):
             print(s, file=sys.stderr)
             self.assertNotIn("RUN/STOP: OUT", s, "a prompt after the last page")
             self.assertNotIn("ready.", s, "a key left the last page")
-            self.assertIn("line 46", s)
+            self.assertIn("line 48", s)
             self.stop_out(v)
 
     def test_readme_then_star(self):
@@ -253,7 +253,7 @@ class Release(unittest.TestCase):
 
     def stop_out(self, v):
         """RUN/STOP out of the typer: held (VICE's Escape) until it clears the screen, let go (it waits for
-        that, or BASIC would BREAK), then READY alone on a clear screen in the colours and font it found."""
+        that, or BASIC would BREAK), then READY alone on a clear screen in the stock colours and font."""
         v.focus()
         v.xdown("Escape")
         try:
