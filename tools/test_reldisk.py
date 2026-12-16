@@ -50,11 +50,12 @@ class RelDisk(unittest.TestCase):
     SUBS = {"NAME": "MAISEYLOAD", "BUILD": "BUILD 1E3F", "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": "MANXLOAD/TCM"}
 
     def test_story(self):
-        t = reldisk.story(self.SUBS)
+        p = reldisk.story(self.SUBS)
+        self.assertTrue(all(0x20 <= c <= 0x5D and c != 0x5C or 0xC1 <= c <= 0xDA or c == 13 for c in p))
+        t = reldisk.ascii_of(p).encode()
         lines = t.split(b"\r")
         self.assertEqual(lines[-1], b"", "a CR ends every line")
         self.assertLessEqual(max(map(len, lines)), 39)
-        self.assertTrue(all(0x20 <= c <= 0x5D and c != 0x5C for ln in lines for c in ln))
         self.assertNotIn(b"@", t)
         self.assertIn(b"8,174 BYTES A SECOND IN. 3,079 OUT.", t)
         flat = b" ".join(lines)                                   # Krill's notice whole (BSD-3 condition 2)
@@ -67,12 +68,32 @@ class RelDisk(unittest.TestCase):
         with self.assertRaises(ValueError):
             reldisk.story(dict(self.SUBS, NAME="X" * 40))
 
+    def test_story_case(self):
+        """Mixed case for the lower/upper set: a capital is $C1-$DA, a small letter $41-$5A."""
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("Maisey @NAME@\n")
+        try:
+            self.assertEqual(reldisk.story({"NAME": "X"}, f.name), b"\xcdAISEY \xd8\r")
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(reldisk.ascii_of(b"\xcdAISEY \xd8\r"), "Maisey X\r")
+
+    def test_charset(self):
+        import sfont
+        c = sfont.charset(sfont.glyphs(reldisk.FONT))
+        self.assertEqual(len(c), 1024)
+        self.assertEqual(c[32 * 8:33 * 8], bytes(8), "screen code 32 is a space")
+        for sc in (1, 26, 48, 57, 65, 90):                          # a z 0 9 A Z have ink
+            self.assertNotEqual(c[sc * 8:sc * 8 + 8], bytes(8), sc)
+        self.assertNotEqual(c[1 * 8:2 * 8], c[65 * 8:66 * 8], "a is not A")
+
     def test_typer(self):
         p = reldisk.typer_prg()
         self.assertEqual(p[:2], b"\x01\x08")
         self.assertIn(b"\x9e2061\x00", p)
         self.assertIn(b"README TEXT,S,R", p)
-        self.assertLess(len(p), 254 * 2)
+        self.assertLess(len(p), 254 * 6)
 
     def test_names_refused(self):
         for bad in ("A" * 17, "lower", "/\\_/\\", "Q\"", "{A0}", "^", "_"):

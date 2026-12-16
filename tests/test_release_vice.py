@@ -38,7 +38,7 @@ class Release(unittest.TestCase):
         """LOAD"README",8 and RUN with the hook installed: the typer types README TEXT a page at a time, a key
         turns the page, and it ends at READY with the hook still in."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
-        text = reldisk.story(subs).decode("ascii").lower().split("\r")
+        text = reldisk.ascii_of(reldisk.story(subs)).lower().split("\r")
         img, _ = reldisk.build(self.NAME, self.BUILD, reldisk.hook_prg(), readme=reldisk.typer_prg(),
                                readme_text=reldisk.story(subs), file=self.FILE)
         path = os.path.join(ROOT, "build", "t_release.d64")
@@ -49,18 +49,21 @@ class Release(unittest.TestCase):
             v.type('load"readme",8\n')
             v.wait_for("ready.", timeout=60, after='"readme",8')
             v.type("run\n")
-            s = v.wait_for("run/stop: out", timeout=60)          # the first page: the screen was cleared
+            s = v.wait_for("RUN/STOP: OUT", timeout=60)          # the first page: the screen was cleared
+            d018, d020, d021 = v.mem(0xd018, 0xd018)[0], v.mem(0xd020, 0xd020)[0] & 15, v.mem(0xd021, 0xd021)[0] & 15
+            self.assertEqual((d018, d020, d021), (0x1c, 0, 0), "Hoshi at $3000, black border and background")
+            self.assertEqual(v.mem(0x0286, 0x0286)[0], 15)
             pages, seen = 1, []
             while True:
-                seen += [ln.rstrip() for ln in s.splitlines()]
-                if "any key: more" not in s:
+                seen += [ln.rstrip().lower() for ln in s.splitlines()]
+                if "ANY KEY: MORE" not in s:
                     break
                 self.assertLess(pages, 20, "the typer does not end")
                 v.type(" ")
                 deadline, old = time.time() + 60, s
                 while True:                                          # another page with its prompt, or READY at the end
                     s = v.screen()                                   # (warp can type a page between two polls)
-                    if s != old and ("any key: more" in s or "ready." in s):
+                    if s != old and ("ANY KEY: MORE" in s or "ready." in s):
                         break
                     self.assertLess(time.time(), deadline, "no page and no READY:\n" + s)
                     time.sleep(0.5)
@@ -70,6 +73,7 @@ class Release(unittest.TestCase):
                 self.assertIn(ln, seen, "%r not typed" % ln)
             lo, hi = v.mem(0x0330, 0x0331)
             self.assertNotEqual(lo | hi << 8, ILOAD_ROM, "the hook was lost")
+            self.assertEqual(v.mem(0xd018, 0xd018)[0] & 0xfe, 0x16, "the ROM's lower/upper set back")
 
     def test_readme_last_page(self):
         """A text of exactly two pages: the last line fills the second page, and the typer ends at READY
@@ -85,15 +89,15 @@ class Release(unittest.TestCase):
             v.type('load"readme",8\n')
             v.wait_for("ready.", timeout=60, after='"readme",8')
             v.type("run\n")
-            v.wait_for("run/stop: out", timeout=60)
+            v.wait_for("RUN/STOP: OUT", timeout=60)
             v.type(" ")
             s = v.wait_for("line 46", timeout=60)
             deadline = time.time() + 30
-            while "ready." not in s and "run/stop: out" not in s and time.time() < deadline:
+            while "ready." not in s and "RUN/STOP: OUT" not in s and time.time() < deadline:
                 time.sleep(0.5)
                 s = v.screen()
             print(s, file=sys.stderr)
-            self.assertNotIn("run/stop: out", s, "a prompt after the last page")
+            self.assertNotIn("RUN/STOP: OUT", s, "a prompt after the last page")
             self.assertIn("ready.", s.split("line 46")[-1], "no READY under the last line")
 
     def test_del_load(self):

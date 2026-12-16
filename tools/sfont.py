@@ -43,6 +43,18 @@ def glyphs(path):
     return out
 
 
+# screen codes 0-127 of the lower/upper set as ASCII: @, a-z, [, pound, ], up arrow, left arrow, ' '-'?', a bar,
+# A-Z, then graphics (left blank but for the vertical bar); None has no glyph in an ASCII font
+MIXED = "@abcdefghijklmnopqrstuvwxyz[" + "\0]^_" + "".join(map(chr, range(32, 64))) + "-" + \
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "\0\0|" + "\0" * 34
+
+
+def charset(font):
+    """The 1,024 bytes of screen codes 0-127, lower/upper set, from glyphs(): what the README's typer shows."""
+    assert len(MIXED) == 128
+    return bytes(b for ch in MIXED for b in font.get(ch, [0] * 8))
+
+
 def draw(font, lines, scale):
     im = Image.new("RGB", (40 * 8, len(lines) * 8), BG)
     p = im.load()

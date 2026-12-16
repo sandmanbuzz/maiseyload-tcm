@@ -1,7 +1,8 @@
 ; typer.s: the release disk's README reader (tools/reldisk.py typer_prg). LOAD"README",8 and RUN: it types
 ; README TEXT (a SEQ file on the device it was loaded from) a character at a time, a screen a page; a key
 ; turns the page, SHIFT types at full speed, RUN/STOP leaves. KERNAL calls only, so it runs with the hook
-; installed or not. Ours, public domain.
+; installed or not. Ours, public domain. Its font is Hoshi (release/hoshi.png, CC0; docs/design/release.md),
+; the lower/upper set copied to $3000 with its reverse at $3400; leaving gives the ROM's lower/upper set back.
 CHROUT  = $ffd2
 CHRIN   = $ffcf
 GETIN   = $ffe4
@@ -14,6 +15,7 @@ CLRCHN  = $ffcc
 READST  = $ffb7
 STOP    = $ffe1
 LF      = 2
+CHARS   = $3000
 ROWS    = 23                    ; lines a page; the prompt takes the 24th row, the 25th stays clear
 
         .org $07ff
@@ -22,7 +24,21 @@ ROWS    = 23                    ; lines a page; the prompt takes the 24th row, t
         .byte $9e, "2061", 0
 bl1:    .word 0
         ldx #0
-t0:     lda hello,x             ; clear, upper case/graphics, the case switch locked
+c0:     .repeat 4, i
+        lda font+i*256,x
+        sta CHARS+i*256,x
+        eor #$ff
+        sta CHARS+$400+i*256,x
+        .endrep
+        inx
+        bne c0
+        stx $d020               ; black border and background, light grey text
+        stx $d021
+        lda #15
+        sta $0286
+        lda #$1c                ; screen $0400, characters $3000
+        sta $d018
+t0:     lda hello,x             ; clear, the case switch locked
         jsr CHROUT
         inx
         cpx #hello_n
@@ -75,6 +91,10 @@ t3:     dex
 t4:     bit st
         bvc next                ; EOF came with that byte
 out:    jsr CLRCHN
+        lda #$16                ; the ROM's lower/upper set: what is on screen stays readable
+        sta $d018
+        lda #$09                ; the case switch unlocked
+        jsr CHROUT
         lda #LF
         jmp CLOSE
 ; page: the prompt, a key, a clear screen (C: RUN/STOP)
@@ -100,11 +120,12 @@ p1:     jsr STOP
 p2:     sec
         rts
 
-hello:  .byte $93, $8e, $08
+hello:  .byte $93, $08
 hello_n = * - hello
-more:   .byte $12, " ANY KEY: MORE  RUN/STOP: OUT ", $92
+more:   .byte $12, " any key: more  run/stop: out ", $92   ; ASCII lower case: PETSCII capitals
 more_n  = * - more
 fn:     .byte "README TEXT,S,R"
 fn_n    = * - fn
 row:    .byte 0
 st:     .byte 0
+font:   .incbin "font.bin"         ; tools/reldisk.py typer_prg: sfont.charset(release/hoshi.png)

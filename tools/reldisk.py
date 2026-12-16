@@ -104,7 +104,8 @@ def wrap(text, cols=COLS):
 
 
 def story(subs, path=STORY):
-    """README TEXT's bytes: path's text with @KEY@ from subs (KRILL from krloop.inc), upper case, a CR a line.
+    """README TEXT's bytes: path's text with @KEY@ from subs (KRILL from krloop.inc), a CR a line, in PETSCII
+    for the lower/upper set (an ASCII capital is $C1-$DA).
     ValueError on a key left over, a line over COLS, or a character with no plain PETSCII glyph."""
     with open(path, encoding="ascii") as f:
         text = f.read()
@@ -118,10 +119,18 @@ def story(subs, path=STORY):
         if len(line) > COLS:
             raise ValueError("readme line %d: %d columns, the limit is %d: %r" % (n, len(line), COLS, line))
         for c in line:
-            if not (0x20 <= ord(c) <= 0x5D) or c == "\\":
+            if not (0x20 <= ord(c) <= 0x5D or "a" <= c <= "z") or c == "\\":
                 raise ValueError("readme line %d: %r has no plain PETSCII glyph" % (n, c))
-        out += line.encode("ascii") + b"\r"
-    return bytes(out)
+        out += line.swapcase().encode("ascii") + b"\r"
+    return bytes(out).translate(CAPS)       # the typer's lower/upper set: PETSCII $41 is an a, $C1 an A
+
+
+CAPS = bytes(c + 0x60 if 0x61 <= c <= 0x7A else c for c in range(256))   # PETSCII capitals are $C1-$DA
+
+
+def ascii_of(text):
+    """README TEXT's PETSCII back as ASCII (tests)."""
+    return bytes(c - 0x80 if 0xC1 <= c <= 0xDA else c + 0x20 if 0x41 <= c <= 0x5A else c for c in text).decode("ascii")
 
 
 def del_entry(name):
@@ -162,6 +171,7 @@ def hook_prg(scron=False):
 
 
 TYPER = os.path.join(ROOT, "release", "typer.s")
+FONT = os.path.join(ROOT, "release", "hoshi.png")      # CC0, docs/design/release.md
 
 
 def typer_prg():
@@ -170,9 +180,12 @@ def typer_prg():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         obj, out, cfg = (os.path.join(tmp, n) for n in ("t.o", "t.prg", "t.cfg"))
+        import sfont
+        with open(os.path.join(tmp, "font.bin"), "wb") as f:
+            f.write(sfont.charset(sfont.glyphs(FONT)))
         with open(cfg, "w") as f:
             f.write("MEMORY { M: start=$07ff, size=$f801, file=%O; }\nSEGMENTS { CODE: load=M, type=rw; }\n")
-        subprocess.run(["ca65", TYPER, "-o", obj], check=True)
+        subprocess.run(["ca65", TYPER, "--bin-include-dir", tmp, "-o", obj], check=True)
         subprocess.run(["ld65", "-C", cfg, obj, "-o", out], check=True)
         with open(out, "rb") as f:
             return f.read()
