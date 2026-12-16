@@ -835,9 +835,17 @@ rf2:    jsr plan
         bne rf1
         jmp rok
 r4:     lda #4                  ; MAXT commands on a track without the walk moving
+.ifdef HOOK
+        .byte $2c               ; (HOOK, as the next: BIT $07A9, $08A9)
+.else
         jmp fback
+.endif
 r7:     lda #7                  ; the load address or the size: not for the fast path
+.ifdef HOOK
+        .byte $2c
+.else
         jmp fback
+.endif
 r8:     lda #8                  ; the chain is broken (a loop, a link off the disk), or nothing to ask
         jmp fback
 

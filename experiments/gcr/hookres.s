@@ -264,7 +264,7 @@ hb3:    jsr pss
         dec tries
         bne hb3
         lda #3                  ; no session
-        jmp fback
+        .byte $2c               ; (BIT $02A9)
 hb2:    lda #2                  ; no "up" from boot.s
         jmp fback
 hb4:    ldx #0
@@ -650,6 +650,7 @@ kcmd:   jsr kcmd2
         bcs kc9
         jsr unl
         clc
+ktk1:
 kc9:    rts
 kcmd2:  inc kst
         stx bo + 1
@@ -659,7 +660,8 @@ kcmd2:  inc kst
         lda #$6f
         kcall SECOND
         lda $90
-        bmi kc8
+        asl
+        bcs kc9                 ; no device
 kc1:    ldy bo + 1
         lda ctab,y
         jsr cio
@@ -668,8 +670,6 @@ kc1:    ldy bo + 1
         bne kc1
         clc
         rts
-kc8:    sec
-        rts
 ktalk:  lda #0                  ; EOI from what came before
         sta $90
         lda #8
@@ -677,8 +677,9 @@ ktalk:  lda #0                  ; EOI from what came before
         bit $90                 ; no drive 8 (gone in a SAVE): the ROM's TKSA waits for its CLK for ever
         bmi ktk1
         lda #$6f
-        kcall TKSA
-ktk1:   rts
+        ldx #<TKSA
+        bne kx                  ; (always)
+.assert >TKSA = $ff && <TKSA <> 0, error, "hook: ktalk's TKSA"
 ; acp, unt, cio, unl: ACPTR, UNTLK, CIOUT, UNLSN; kx: the KERNAL's $FFxx, X its low byte (kc). Each entry skips
 ; the next one's LDX as a BIT (of RAM under BASIC: $A8A2, $ABA2, $AEA2)
 acp:    inc kst
@@ -799,8 +800,7 @@ fback:  sta rst
         jsr quit
 hfb1:   jsr hrd
         bcc hpass
-        lda #5
-        sec
+        lda #5                  ; (C set)
         clv
         jmp hout
 hpass:  jsr h7e
