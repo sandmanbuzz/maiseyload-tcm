@@ -50,7 +50,7 @@ class Release(unittest.TestCase):
             v.wait_for("ready.", timeout=60, after='"readme",8')
             v.type("run\n")
             s = v.wait_for("RUN/STOP: OUT", timeout=60)          # the first page: the screen was cleared
-            d018, d020, d021 = v.mem(0xd018, 0xd018)[0], v.mem(0xd020, 0xd020)[0] & 15, v.mem(0xd021, 0xd021)[0] & 15
+            d018, d020, d021 = v.mem(0xd018, 0xd018)[0] & 0xfe, v.mem(0xd020, 0xd020)[0] & 15, v.mem(0xd021, 0xd021)[0] & 15
             self.assertEqual((d018, d020, d021), (0x1c, 0, 0), "Hoshi at $3000, black border and background")
             self.assertEqual(v.mem(0x0286, 0x0286)[0], 15)
             pages, seen = 1, []
