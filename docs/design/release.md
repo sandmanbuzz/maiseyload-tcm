@@ -99,12 +99,17 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   land before the tag or it means a new tag.
 - The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
-- The owner's personal words for the README (the owner writes them; nothing is drafted for them). They go in
-  `release/readme.txt`, which is not in the hook PRG, so they need not land before the tag.
+- **The README afterword: blocks ship** (owner, 2026-12-16: the owner's ship sign-off is no good until it is
+  proofed and written to disk). The owner writes it; nothing is drafted for it. It goes in
+  `release/readme.txt`, which is not in the hook PRG, so it need not land before the tag.
+- Typer music: the owner is looking for a tune that fits and can be redistributed; none is an option. The
+  typer is silent today.
 - The README's glyph set. The typer (`release/typer.s`) is done and tested in VICE; it clears the screen and
   locks the upper case/graphics set, and `reldisk.story` takes only $20-$5D, so the README is all capitals
   today. Mixed case for the personal words (the lower/upper set, with the ASCII-to-PETSCII case swap in
-  `story`) or a font of our own is not built; the owner picks which, if either.
+  `story`) or a font of our own is not built. Candidate fonts: the CC0 Grafx2 8-bit collection
+  (https://opengameart.org/content/the-collection-of-8-bit-fonts-for-grafx2-r2), 17 of its fonts are 8x8;
+  `tools/sfont.py --sheet` draws them as a C64 screen would. The owner reviews and picks.
 
 ## The submission note (draft; the owner sends it)
 
