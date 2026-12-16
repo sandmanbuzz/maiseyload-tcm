@@ -1,92 +1,144 @@
-TROTTING CAT MANOR PRESENTS
-@NAME@ - WORLD RECORD KERNAL LOADER
+Trotting Cat Manor presents
+@NAME@
+World record KERNAL fastloader
 @BUILD@
 
-@RATIO@ TIMES THE KERNAL'S OWN LOAD.
-@LOAD@ BYTES A SECOND IN. @SAVE@ OUT.
-STOCK C64, STOCK 1541. NO CARTRIDGE,
-NO CABLE, NO ROM, NO SPECIAL FILES.
-ONE PRG.
+@RATIO@ times the KERNAL's own LOAD.
+@LOAD@ bytes a second in. @SAVE@ out.
+Stock C64, stock 1541. No cart, no
+cable, no ROM, no special files.
+One PRG.
 
-FASTER THAN EVERY CARTRIDGE WE COULD
-FIND. THE ONE THING THAT LOADS FASTER
-(TRANSWARP) NEEDS ITS OWN FILES AND
-CANNOT SAVE. WE TAKE BOTH CROWNS: LOAD
-BY A MILE, SAVE BY A HAIR.
-
-MEASURED WITH DTB 1.1, 177 BLOCKS, THE
-SCREEN OFF, NO REU, THE 1541 ALONE ON
-THE BUS.
+Faster than every cartridge we could
+find. The one thing that loads faster
+(Transwarp) needs its own file format
+and has no SAVE.
+We break both records: LOAD by a mile
+and SAVE by a hair.
 
 ---------------------------------------
-HOW TO USE IT
+How to use it
 
-LOAD"*",8,1 AND RUN. THAT IS ALL: EVERY
-LOAD AND SAVE ON DEVICE 8 GOES THROUGH
-IT FROM NOW ON, FROM BASIC OR FROM ANY
-PROGRAM THAT CALLS THE KERNAL. FILES
-ARE ORDINARY FILES: NOTHING TO CONVERT.
+LOAD"*",8,1 and RUN. That's all.
 
-RUN/STOP-RESTORE TAKES IT OUT. LOAD IT
-AND RUN IT AGAIN TO PUT IT BACK.
 
-@ONFILE@ IS THE SAME LOADER WITH
-THE SCREEN LEFT ON WHILE IT LOADS. IT
-IS SLOWER: BAD LINES AND SPRITES COST
-CYCLES. IT STILL BLANKS FOR A SAVE.
+Every LOAD and SAVE on device 8 goes
+through at full speed from now on,
+from BASIC or from any program that
+calls the KERNAL. Files are just files:
+nothing to convert.
 
----------------------------------------
-WHAT IT NEEDS, WHAT IT DOES NOT DO
+LOAD"*",8,1 will always mean the first
+file on the disk, just like you expect.
 
-- A 1541 AS DEVICE 8, ALONE ON THE BUS.
-  A 1571 OR A 1581 AS DEVICE 8, OR A
-  SECOND DRIVE OR A PRINTER ON THE BUS,
-  GETS THE KERNAL'S OWN LOAD AT THE
-  KERNAL'S OWN PACE. OTHER DEVICES ARE
-  UNTRIED.
-- THE SCREEN BLANKS DURING A LOAD (NOT
-  WITH @ONFILE@) OR A SAVE. IRQS
-  AND MUSIC STOP UNTIL IT IS DONE.
-- A SAVE IS NOT READ BACK. VERIFY IT IF
-  IT MATTERS.
-- RUN/STOP DURING A SAVE LEAVES AN
-  UNCLOSED FILE. VALIDATE THE DISK:
-  OPEN15,8,15,"V":CLOSE15
-- IT LIVES IN THE RAM UNDER I/O AND THE
-  KERNAL ROM ($D000-$FFFF), AT $02A7-
-  $02FF AND AT $0334-$033B. AFTER A
-  PROGRAM THAT USES THAT RAM, PRESS
-  RUN/STOP-RESTORE (OR RESET) BEFORE
-  THE NEXT LOAD, THEN PUT IT BACK.
+"$" delivers your directory with no
+funny business. It won't try to go
+fast. It'll go safe.
 
----------------------------------------
-CREDITS
+RUN/STOP-RESTORE turns it off. LOAD it
+and RUN it again to put it back.
 
-CODE, DISK, TEXT: TROTTING CAT MANOR.
-OUR OWN WORK IS DEDICATED TO THE PUBLIC
-DOMAIN.
+@ONFILE@:
+It's the same loader with the screen
+left on while it works. It's slower:
+badlines and sprites cost cycles. It
+still blanks while saving.
 
-THE DRIVE'S READ LOOP KEEPS THE CYCLE
-TIMING OF KRILL'S LOADER (V194), WITH
-OUR OWN DECODE TABLES AND OUTPUT. WE
-SHAPED THE SEND AFTER STUDYING HIS.
-THE HALF-STEP BETWEEN TRACKS IS
-SHRYDAR'S IDEA (SHRYDAR STEPPING, BY
-WAY OF KRILL). THE BOOT STAGE'S TWO-BIT
-WIRE IS MICHAEL STEIL'S FASTBOOT1541.
 
-READ LOOP DERIVED FROM STUDY AND
-CONSULTATION OF LOADER BY
-KRILL WHICH IS COPYRIGHT 2022 GUNNAR
-RUTHENBERG, UNDER THE LICENCE BELOW.
+
+What it needs, what it doesn't do
+
+- A 1541 as device 8, as the only drive
+  A 1571 or 1581 as device 8, a second
+  drive or a printer on the bus goes at
+  normal speed. Other devices are
+  untested but likely to do the same.
+- The screen blanks during a LOAD
+  (not with @ONFILE@)
+  and whenever you SAVE. IRQs and music
+  pause until it is done.
+- A SAVE is not read back. VERIFY it if
+  it matters.
+- RUN/STOP during a SAVE leaves an
+  unclosed file. Validate your disk:
+  OPEN15,8,15,"V":CLOSE15 to close it
+  cleanly.
+- It lives in the RAM under I/O and
+  KERNAL ROM ($D000-$FFFF), at $02A7-
+  $02FF and $0334-$033B. After any
+  program that uses that RAM, hit
+  RUN/STOP-RESTORE (or reset) and then
+  re-run the loader.
+
+Credits
+
+Code, disk, text: Trotting Cat Manor
+Our work is dedicated to the public
+domain.
+
+The drive's read loop uses the cycle
+timing of Krill's loader (v194), with
+our own decode tables and output. We
+studied his loader to make ours.
+The half-step between tracks is
+Shrydar's idea (Shrydar stepping, by
+way of Krill). The boot stage's two-bit
+wire is Michael Steil's fastboot1541.
+
+Read loop derived from study and
+consultation of Loader by
+Krill which is copyright 2022 Gunnar
+Ruthenberg, under the licence below.
 @KRILL@
 
-GREETINGS TO KRILL, TO SHRYDAR, TO
-OBLITERATOR918 FOR THE TABLE WE CAME TO
-BEAT, AND TO EVERYONE WHO EVER WAITED
-FOR A 1541.
+Note: that license doesn't apply to
+@NAME@ itself, only
+the material we learned kung fu from.
+Greets to: Krill, Shrydar,
+Obliterator918, FLT, Triad, ESI, TCC,
+Elk, everyone who made the C64 scene
+
+
+...and to everyone who ever waited for
+a 1541.
 
 ---------------------------------------
-* ON A DREAN (PAL-N) C64 THE LOADER
-  STEPS ASIDE: LOAD AND SAVE ARE THE
-  KERNAL'S OWN.
+
+* On a Drean (PAL-N) C64 the loader
+  steps aside: LOAD and SAVE are the
+  KERNAL's own.
+
+
+
+
+
+
+
+
+
+
+Afterword
+---------------------------------------
+This loader is in memory of:
+Mouse, the cat that raised a child from
+the moment of her birth.
+Pending, his brother, who carried on
+without him and defined what it means
+to trot.
+Kitten, the sweet one, taken before her
+time.
+
+and to Maisey: the very last to go.
+
+
+
+@NAME@ was created by a
+rigorous software engineering practice
+involving large language model use.
+It's not slop. It's weeks of effort by
+a human with decades of experience.
+It's proof that programming and
+engineering aren't always the same
+thing, even though they often are.
+
+I hope you enjoy it for years to come.
