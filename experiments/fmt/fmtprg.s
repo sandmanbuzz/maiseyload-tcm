@@ -705,7 +705,10 @@ job:    sta jt                  ; a = track, x = job code; returns the DOS statu
 jq:     sta jt+1
         jsr post
         lda #64                 ; no bus traffic while the job runs inside the drive's IRQ
-        jsr wj
+        ldx jt+1                ; a phased track (17, 19) runs about 0.3 s longer: 1.7 s
+        beq jw0
+        lda #100
+jw0:    jsr wj
         ldy #200
 jp1:    sty jw
         lda #0

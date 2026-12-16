@@ -32,13 +32,15 @@ H18  = $06d8            ; the first five GCR bytes of 18/0's header, put here by
 ; phase (fmt/skew): the host formats track 18 first and gives tracks 17 and 19 the stepper direction to 18 (1, $ff)
 ; in the job's sector byte ($07); those tracks put their sector 0 header PHD ms after the end of 18/1's data block,
 ; the loader's cold step from the directory. From the end of the 18/0 header's fifth GCR byte, the end of 18/1's
-; data block is 715 bytes at 28 us (20.02 ms), and the erase start to our sector 0 header is 8085 bytes at 26 us
-; (7505 at 28 on 19): 210.2 ms. So the erase starts PHD+9.82 ms (mod a turn) after it, all disk time, so rpm
-; cancels to 0.1 ms; two half steps (12.84 ms) and dly units of 1.284 ms make it up. PHD=0: no phase.
+; data block (two slots on, track 18 is interleaved) is 1086 bytes at 28 us (30.41 ms), and the erase start to our
+; sector 0 header is 8085 bytes at 26 us (7505 at 28 on 19): 210.2 ms. So the erase starts PHD+20.21 ms (mod a
+; 200 ms turn) after it; two half steps (12.84 ms) and dly units of 1.284 ms make it up. The byte counts are disk
+; time but the wait is CPU time, so the phase moves about 1.2 ms per 1% of rpm (VICE: PHD 100 gave 99.7 ms at
+; 297 rpm, 102.0 at 303). PHD=0: no phase.
 .ifndef PHD
 PHD  = 110
 .endif
-PWU  = (PHD * 1000 - 3020 + 642) / 1284
+PWU  = (PHD * 1000 + 7368 + 642) / 1284
 
 
         .org $0300
@@ -94,13 +96,18 @@ c0:     lda GB,x
         stx HP
 hl:     lda #8
         sta T0
-        lda SCT
+        lda SCT                 ; track 18 is interleaved 2 (slots 0 10 1 11 ...): 18/1 two slots after 18/0, so
+        ldx TR                  ; the loader's one-pass 18/0 + 18/1 read catches 18/1 instead of losing a turn
+        cpx #18
+        bne hs
+        lsr
+        bcc hs
+        adc #9                  ; odd slot i: 10 + i/2 (carry set)
+hs:     sta T0+2
         eor TR
         eor ID1
         eor ID2
         sta T0+1
-        lda SCT
-        sta T0+2
         lda TR
         sta T0+3
         jsr enc                 ; GB..GB+4 = first half; GB+5.. is the constant half
@@ -120,12 +127,13 @@ c1:     lda GB,y
 .if PHD
         lda $07
         beq wr
-        jsr st2                 ; to track 18, its density (zone 2)
+        jsr st2                 ; to track 18, its density (zone 2); x = 0 after dly
+        stx CNT                 ; at most 256 syncs, then no phase
         lda VIA2
         and #$9f
         ora #$40
         sta VIA2
-pn:     dec CNT                 ; at most 255 syncs (CNT is 0 after a verify), then no phase
+pn:     dec CNT
         beq pk
 pf:     jsr ws
         ldx #0
@@ -141,6 +149,7 @@ pk:     lda $07                 ; back to our track and density, then wait out t
         eor #$fe
         sta $07
         jsr st2
+        stx $07                 ; 0 again: a sync timeout from here on is a plain error (ws)
         jsr sdz
   .if PWU < 20
         ldy #PWU + 156
@@ -325,7 +334,13 @@ q1:     bit VIA2
         bne q1
         pla                     ; drop the return address; EXIT restores the stack from $49 anyway
         pla
+.if PHD
+        lda $07                 ; nonzero: in the phase search on track 18; give up the phase, go back, format
+        beq nosync
+        jmp pk
+.else
         jmp nosync
+.endif
 q2:     lda DATA
         clv
         rts

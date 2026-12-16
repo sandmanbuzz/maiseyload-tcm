@@ -9,6 +9,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dlab  # noqa: E402
 import g64  # noqa: E402
 
+def order(t, n):
+    """Physical sector order: track 18 is interleaved 2 (0 10 1 11 ...), so the loader gets 18/1 right after 18/0."""
+    return [i // 2 + (i & 1) * 10 for i in range(n)] if t == 18 else list(range(n))
+
+
 def check_tracks(im, skip=()):
     """Every track of a G64 decodes clean: all sectors, my ids, checksums, no junk. -> list of complaints."""
     tr = g64.read_g64(im)
@@ -18,7 +23,7 @@ def check_tracks(im, skip=()):
             continue
         sm = g64.summarize(tr[t], t)
         n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
-        if (sm["sectors"], sm["data"], sm["junk"]) != (list(range(n)), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
+        if (sm["sectors"], sm["data"], sm["junk"]) != (order(t, n), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
             bad.append("track %d: %s" % (t, {k: sm[k] for k in ("sectors", "data", "junk", "hdr_ok", "data_ok")}))
             print("E: track %d recs: %s" % (t, [(r["kind"][0], r.get("sector"), r["pos"], r["sync_bits"]) for r in sm["recs"]][14:]),
                   file=sys.stderr)
@@ -79,7 +84,7 @@ class E2(unittest.TestCase):
             s = g64.summarize(tr[t], t)
             n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
             print("E2: track %d: %d bytes, %d hdr %d data %d junk" % (t, s["bytes"], s["hdrs"], s["data"], s["junk"]), file=sys.stderr)
-            self.assertEqual(s["sectors"], list(range(n)), "track %d sectors" % t)
+            self.assertEqual(s["sectors"], order(t, n), "track %d sectors" % t)
             self.assertEqual((s["data"], s["junk"]), (n, 0))
             self.assertTrue(s["hdr_ok"] and s["data_ok"])
             for r in s["recs"]:
