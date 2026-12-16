@@ -26,6 +26,21 @@ SCT  = $06e9
 T0   = $06ea            ; four raw bytes to encode
 GB  = $06ee            ; five GCR bytes; the constant half of the header (ID2 ID1 $0F $0F) follows at GB+5
 CC   = $06f8
+DZ   = $06f9            ; this track's density bits
+H18  = $06d8            ; the first five GCR bytes of 18/0's header, put here by the host after track 18
+
+; phase (fmt/skew): the host formats track 18 first and gives tracks 17 and 19 the stepper direction to 18 (1, $ff)
+; in the job's sector byte ($07); those tracks put their sector 0 header PHD ms after the end of 18/1's data block,
+; the loader's cold step from the directory. From the end of the 18/0 header's fifth GCR byte, the end of 18/1's
+; data block (two slots on, track 18 is interleaved) is 1086 bytes at 28 us (30.41 ms), and the erase start to our
+; sector 0 header is 8085 bytes at 26 us (7505 at 28 on 19): 210.2 ms. So the erase starts PHD+20.21 ms (mod a
+; 200 ms turn) after it; two half steps (12.84 ms) and dly units of 1.284 ms make it up. The byte counts are disk
+; time but the wait is CPU time, so the phase moves about 1.2 ms per 1% of rpm (VICE: PHD 100 gave 99.7 ms at
+; 297 rpm, 102.0 at 303). PHD=0: no phase.
+.ifndef PHD
+PHD  = 110
+.endif
+PWU  = (PHD * 1000 + 7368 + 642) / 1284
 
 
         .org $0300
@@ -60,11 +75,8 @@ zd:     lda nt,x
         asl
         asl
         asl
-        sta CC
-        lda VIA2
-        and #$9f
-        ora CC
-        sta VIA2                ; density
+        sta DZ
+        jsr sdz                 ; density
 ; headers: sector s: $08, s^track^id2^id1, s, track | id2, id1, $0F, $0F
         lda ID2
         sta T0
@@ -84,13 +96,18 @@ c0:     lda GB,x
         stx HP
 hl:     lda #8
         sta T0
-        lda SCT
+        lda SCT                 ; track 18 is interleaved 2 (slots 0 10 1 11 ...): 18/1 two slots after 18/0, so
+        ldx TR                  ; the loader's one-pass 18/0 + 18/1 read catches 18/1 instead of losing a turn
+        cpx #18
+        bne hs
+        lsr
+        bcc hs
+        adc #9                  ; odd slot i: 10 + i/2 (carry set)
+hs:     sta T0+2
         eor TR
         eor ID1
         eor ID2
         sta T0+1
-        lda SCT
-        sta T0+2
         lda TR
         sta T0+3
         jsr enc                 ; GB..GB+4 = first half; GB+5.. is the constant half
@@ -107,6 +124,41 @@ c1:     lda GB,y
         lda SCT
         cmp NS
         bcc hl
+.if PHD
+        lda $07
+        beq wr
+        jsr st2                 ; to track 18, its density (zone 2); x = 0 after dly
+        stx CNT                 ; at most 256 syncs, then no phase
+        lda VIA2
+        and #$9f
+        ora #$40
+        sta VIA2
+pn:     dec CNT
+        beq pk
+pf:     jsr ws
+        ldx #0
+p1:     bvc p1
+        clv
+        lda DATA
+        cmp H18,x
+        bne pn
+        inx
+        cpx #5
+        bne p1
+pk:     lda $07                 ; back to our track and density, then wait out the phase
+        eor #$fe
+        sta $07
+        jsr st2
+        stx $07                 ; 0 again: a sync timeout from here on is a plain error (ws)
+        jsr sdz
+  .if PWU < 20
+        ldy #PWU + 156
+  .else
+        ldy #PWU
+  .endif
+        jsr dly
+wr:
+.endif
 ; the write session
         lda PCR
         and #$1f
@@ -282,10 +334,39 @@ q1:     bit VIA2
         bne q1
         pla                     ; drop the return address; EXIT restores the stack from $49 anyway
         pla
+.if PHD
+        lda $07                 ; nonzero: in the phase search on track 18; give up the phase, go back, format
+        beq nosync
+        jmp pk
+.else
         jmp nosync
+.endif
 q2:     lda DATA
         clv
         rts
+
+sdz:    lda VIA2
+        and #$9f
+        ora DZ
+        sta VIA2
+        rts
+.if PHD
+st2:    jsr st1                 ; two half steps toward $07 (1 or $ff), 6.4 ms each
+st1:    lda VIA2                ; bits 0-1 become (bits 0-1 + dir) & 3, the rest stays
+        clc
+        adc $07
+        eor VIA2
+        and #3
+        eor VIA2
+        sta VIA2
+        ldy #5
+dly:    ldx #0                  ; y units of 1284 cycles
+d1:     dex
+        bne d1
+        dey
+        bne d1
+        rts
+.endif
 
 ; four bytes T0..T3 -> five GCR bytes GB..GB+4: the eight nibbles' 5-bit codes shifted in from the right
 enc:    ldy #0

@@ -55,6 +55,8 @@ def one(u, n, a, log, sleep):
     dtbhw.line(u, "run", sleep)
     sleep(3)
     name, ident = "HW%d" % n, "H%d" % (n % 10)
+    if getattr(a, "disk_name", None):                   # NAME,ID: the brand in the header tells disks apart run to run
+        name, ident = a.disk_name.upper().split(",")
     for answer in ("" if a.dev == 8 else str(a.dev), name, ident):
         dtbhw.line(u, answer, sleep)
     dtbhw.keys(u, b"Y", sleep)

@@ -9,6 +9,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dlab  # noqa: E402
 import g64  # noqa: E402
 
+def order(t, n):
+    """Physical sector order from sector 0: track 18 is interleaved 2 (0 10 1 11 ...), so the loader gets 18/1
+    right after 18/0."""
+    return [i // 2 + (i & 1) * 10 for i in range(n)] if t == 18 else list(range(n))
+
+
+def phys(sm):
+    """The headers in ring order, rotated to start at sector 0."""
+    p = sm["phys"]
+    return p[p.index(0):] + p[:p.index(0)] if 0 in p else p
+
+
 def check_tracks(im, skip=()):
     """Every track of a G64 decodes clean: all sectors, my ids, checksums, no junk. -> list of complaints."""
     tr = g64.read_g64(im)
@@ -18,7 +30,7 @@ def check_tracks(im, skip=()):
             continue
         sm = g64.summarize(tr[t], t)
         n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
-        if (sm["sectors"], sm["data"], sm["junk"]) != (list(range(n)), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
+        if (phys(sm), sm["data"], sm["junk"]) != (order(t, n), n, 0) or not (sm["hdr_ok"] and sm["data_ok"]):
             bad.append("track %d: %s" % (t, {k: sm[k] for k in ("sectors", "data", "junk", "hdr_ok", "data_ok")}))
             print("E: track %d recs: %s" % (t, [(r["kind"][0], r.get("sector"), r["pos"], r["sync_bits"]) for r in sm["recs"]][14:]),
                   file=sys.stderr)
@@ -79,7 +91,7 @@ class E2(unittest.TestCase):
             s = g64.summarize(tr[t], t)
             n = {1: 21, 18: 19, 25: 18, 31: 17}[max(k for k in (1, 18, 25, 31) if k <= t)]
             print("E2: track %d: %d bytes, %d hdr %d data %d junk" % (t, s["bytes"], s["hdrs"], s["data"], s["junk"]), file=sys.stderr)
-            self.assertEqual(s["sectors"], list(range(n)), "track %d sectors" % t)
+            self.assertEqual(phys(s), order(t, n), "track %d sectors" % t)
             self.assertEqual((s["data"], s["junk"]), (n, 0))
             self.assertTrue(s["hdr_ok"] and s["data_ok"])
             for r in s["recs"]:
@@ -186,6 +198,19 @@ class E4(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertIn('"hello', out)
         self.assertIn("664 blocks free", out)
+        if os.path.isdir("/out"):           # run.sh with BREADBIN_CI_OUT: the formatted disk, for tools/dtb.py --blank
+            import shutil
+            shutil.copy(im, "/out/fmt_%s.g64" % type(self).__name__.lower())
+
+
+class E4S(E4):
+    """E4 with the drive at 297 rpm: the phase is disk time, so it should not move (fmt/skew)."""
+    EXTRA = ("-drive8rpm", "29700")
+
+
+class E4F(E4):
+    """E4 with the drive at 303 rpm."""
+    EXTRA = ("-drive8rpm", "30300")
 
 
 class E5(E4):
@@ -279,7 +304,8 @@ class E9(unittest.TestCase):
         subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1541.bin"], check=True)
         subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmt1541.s"), "-o", os.path.join(b, "fmt1541f.o")], check=True)
         subprocess.run(["ld65", "-C", os.path.join(here, "fmt1541.cfg"), os.path.join(b, "fmt1541f.o"), "-o", os.path.join(b, "fmt1541f.bin")], check=True)
-        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmtprg.s"), "-o", os.path.join(b, "fmtprgf.o")], check=True)
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmt1581v.bin"], check=True)
+        subprocess.run(["ca65", "-DFAULT", os.path.join(here, "fmtprg.s"), "-o", os.path.join(b, "fmtprgf.o")], check=True, cwd=here)
         subprocess.run(["ld65", "-C", os.path.join(here, "fmtprg.cfg"), os.path.join(b, "fmtprgf.o"), "-o", os.path.join(b, "fmtprgf.prg")], check=True)
         im = os.path.join(b, "fmt_e9.g64")
         if os.path.exists(im):
@@ -306,3 +332,81 @@ class E9(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "hw"))
+from rpmhw import gcr_header, rpm_of  # noqa: E402
+
+
+class R1(unittest.TestCase):
+    """rpm1541 (job $E0): the spindle speed from one header to the same header 4 revolutions on, against
+    VICE's set speed. tools/ci/run.sh test-only T="experiments.fmt.test_fmt.R1" """
+    def measure(self, extra, tracks=(1, 18, 35)):
+        import subprocess
+        subprocess.run(["make", "-s", "-C", os.path.dirname(os.path.abspath(__file__)), "-f", "Makefile.fmt",
+                        "../../build/rpm1541.bin"], check=True)
+        code = open(os.path.join(dlab.BUILD, "rpm1541.bin"), "rb").read()
+        L = dlab.DLab(dlab.blank_image("r1", kind="g64"), extra=extra)
+        out = {}
+        try:
+            L.poke(0x0300, code)
+            for t in tracks:
+                L.poke(0x0480, bytes(12))
+                L.job(0xB0, t, 0)                 # SEEK: the head to track t first
+                r = L.job(0xE0, t, 0)
+                res = L.peek(0x0480, 0x048b)
+                cyc = res[1] | res[2] << 8 | res[3] << 16
+                out[t] = (r, res[0], res[4], rpm_of(cyc)[0])
+                print("R1 %s: track %d: job $%02x status %d revs %d headers %d dos-track %d header %s cycles %d rpm %.2f" % (
+                    extra, t, r, res[0], res[4], res[5], res[6], gcr_header(res[8:12]), cyc, out[t][3]), file=sys.stderr)
+        finally:
+            L.close()
+        return out
+
+    def test_rpm(self):
+        for extra, want in (((), 300.0), (("-drive8rpm", "29000"), 290.0), (("-drive8rpm", "31000"), 310.0)):
+            for t, (r, st, revs, rpm) in self.measure(extra).items():
+                self.assertEqual((r, st, revs), (1, 1, 4), (extra, t))
+                self.assertAlmostEqual(rpm, want, delta=0.5, msg=(extra, t))
+
+
+class E10(unittest.TestCase):
+    """The prompts take only printable keys, DEL and RETURN: HOME, CLR, the cursor keys and a quote cannot move or
+    corrupt the input line (owner, 2026-12-16: HOME left the user unsure where to type)."""
+    def test_prompt_keys(self):
+        import subprocess
+        from vicetest import Vice
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["make", "-s", "-C", here, "-f", "Makefile.fmt", "../../build/fmtprg.prg"], check=True)
+        im = os.path.join(dlab.BUILD, "fmt_e10.g64")
+        if os.path.exists(im):
+            os.unlink(im)
+        subprocess.run(["c1541", "-format", "stale,zz", "g64", im, "-write", os.path.join(dlab.BUILD, "fmtprg.prg"), "format"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        before = open(im, "rb").read()
+        v = Vice(im, warp=True, boot_device=None)
+        try:
+            v.wait_for("ready.", timeout=60)
+            v.type('load"format",8\n')
+            v.wait_for("ready.", timeout=60)
+            v.type('run\n')
+            v.wait_for("device", timeout=30)
+            v.type("\n")
+            v.wait_for("name?", timeout=30)
+            v._cmd("keybuf \\x13\\x91\\x93hel\\x22")   # HOME, cursor up, CLR, then a quote among the letters
+            v._cmd("x", wait=0.25)
+            v._cmd("keybuf lox\\x14\\x0d")              # a stray x, DEL, RETURN
+            v._cmd("x", wait=0.25)
+            v.wait_for("id (", timeout=30)
+            v.type("ab\n")
+            v.wait_for("(y/n)", timeout=30)
+            v.type("n")
+            v.wait_for("ready.", timeout=30, after="(y/n)")
+            lines = [l for l in v.screen_lines() if l.strip()]
+            print("E10: screen: %s" % lines, file=sys.stderr)
+        finally:
+            v.close()
+        self.assertIn("name? hello", [l.strip() for l in lines])
+        self.assertIn("id (blank: quick)? ab", [l.strip() for l in lines])
+        self.assertEqual(lines[0].strip(), "fast format")
+        self.assertEqual(open(im, "rb").read(), before)

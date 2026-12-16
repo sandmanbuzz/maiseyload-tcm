@@ -97,5 +97,5 @@ def summarize(raw, track):
     hdrs = [r for r in recs if r["kind"] == "hdr"]
     data = [r for r in recs if r["kind"] == "data"]
     return {"track": track, "bytes": len(raw), "hdrs": len(hdrs), "data": len(data), "junk": sum(r["kind"] in ("junk", "baddata") for r in recs),
-            "sectors": sorted(r["sector"] for r in hdrs), "hdr_ok": all(r["cs_ok"] for r in hdrs),
+            "sectors": sorted(r["sector"] for r in hdrs), "phys": [r["sector"] for r in hdrs], "hdr_ok": all(r["cs_ok"] for r in hdrs),
             "data_ok": all(r["cs_ok"] for r in data), "nbits": nbits, "recs": recs}
