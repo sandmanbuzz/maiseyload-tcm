@@ -138,7 +138,11 @@ is01:   .byte 0
 io:     .word 0
 iso:    .word 0
 ban:    .byte "IN MEMORY OF: MOUSE, PENDING, KITTEN", $0d
+.ifdef SCRON
+        .byte "MANXLOAD / TCM", $0d    ; the screen-on build's own name (owner, 2026-12-16)
+.else
         .byte "MAISEYLOAD / TCM", $0d
+.endif
 BANN    = * - ban
 icp:    ldy #0                  ; X pages from (src) to (zp)
 ic1:    lda (src),y
