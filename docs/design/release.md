@@ -89,7 +89,9 @@ The RES hook and the plain `--no-res` hook are byte-identical to the tree before
   The memory line lists what the hook holds: $D000-$FFFF under I/O and the KERNAL, $02A7-$02FF, $0334-$033B.
 - **Krill's notice.** The hook's drive code carries Krill's read loop (`krloop.inc`, BSD-3). Condition 2
   asks for the notice in the binary's documentation, so `reldisk.story` writes the whole notice from
-  `krloop.inc` into the README. The public-domain line covers our own work only.
+  `krloop.inc` into the README, after the owner's lead-in (2026-12-16): "READ LOOP DERIVED FROM LOADER BY /
+  KRILL WHICH IS COPYRIGHT 2022 GUNNAR / RUTHENBERG, ...", the break after BY deliberate (the notice, without
+  "Loader by Krill" reading as the whole loader's name). The public-domain line covers our own work only.
 - The typer is ours (P2): KERNAL calls only, so it works with or without the hook; 23 lines a page, a key
   turns the page, SHIFT types at full speed, RUN/STOP leaves.
 
