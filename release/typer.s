@@ -1,9 +1,12 @@
 ; typer.s: the release disk's README reader (tools/reldisk.py typer_prg). LOAD"README",8 and RUN: it types
 ; README TEXT (a SEQ file on the device it was loaded from) a character at a time, a screen a page; a key
-; turns the page, SHIFT types at full speed, RUN/STOP leaves. KERNAL calls only, so it runs with the hook
-; installed or not; on its way out, on a 1541 only, an M-R and an M-W (LOAD"*" is the first file again).
+; turns the page, SHIFT types at full speed, RUN/STOP leaves. The last page has no prompt and stays until
+; RUN/STOP (owner, 2026-12-16: a key there is not leave to go). Leaving puts back what it touched (the
+; font, the colours, the case switch) and clears the screen, like RUN/STOP-RESTORE, then READY. KERNAL
+; calls only, so it runs with the hook installed or not; on its way out, on a 1541 only, an M-R and an
+; M-W (LOAD"*" is the first file again).
 ; Ours, public domain. Its font is Hoshi (release/hoshi.png, CC0; docs/design/release.md),
-; the lower/upper set copied to $3000 with its reverse at $3400; leaving gives the ROM's lower/upper set back.
+; the lower/upper set copied to $3000 with its reverse at $3400.
 CHROUT  = $ffd2
 CHRIN   = $ffcf
 GETIN   = $ffe4
@@ -24,6 +27,16 @@ ROWS    = 23                    ; lines a page; the prompt takes the 24th row, t
         .word bl1, 10
         .byte $9e, "2061", 0
 bl1:    .word 0
+        lda $d018              ; what we touch, kept for the way out
+        sta keep+0
+        lda $d020
+        sta keep+1
+        lda $d021
+        sta keep+2
+        lda $0286
+        sta keep+3
+        lda $0291
+        sta keep+4
         ldx #0
 c0:     .repeat 4, i
         lda font+i*256,x
@@ -76,7 +89,7 @@ next:   jsr CHRIN
         dec row
         bne t2
         bit st
-        bvs out                 ; the last line fills the page: no prompt, no clear, READY under it
+        bvs end                 ; the last line fills the page: no prompt for a page that is not there
         jsr page
         bcs out
 t2:     jsr STOP
@@ -92,11 +105,25 @@ t3:     dex
         bne t3
 t4:     bit st
         bvc next                ; EOF came with that byte
+end:    jsr STOP                ; the last page stays, no prompt, until RUN/STOP
+        bne end
 out:    jsr CLRCHN
-        lda #$16                ; the ROM's lower/upper set: what is on screen stays readable
+        lda keep+0              ; the font, the colours and the case switch as they were
         sta $d018
-        lda #$09                ; the case switch unlocked
+        lda keep+1
+        sta $d020
+        lda keep+2
+        sta $d021
+        lda keep+3
+        sta $0286
+        lda keep+4
+        sta $0291
+        lda #0
+        sta $c6                 ; keys pressed while it typed are not typed at READY
+        lda #$93                ; a clear screen in the colours we found
         jsr CHROUT
+o1:     jsr STOP                ; RUN/STOP let go first: BASIC would see it held and print BREAK
+        beq o1
         lda #LF
         jsr CLOSE
         lda #mrd_n              ; a 1541 (release/stage.s's check: its ROM at $D586) forgets README as the
@@ -170,4 +197,5 @@ mwr_n   = * - mwr               ; at $D9EF): 0, "*" the first file. I does not c
 dev:    .byte 8
 row:    .byte 0
 st:     .byte 0
+keep:   .res 5                  ; $D018 $D020 $D021 $0286 $0291 as RUN found them
 font:   .incbin "hoshi.chr"        ; sfont.charset(release/hoshi.png); tools/test_reldisk.py checks it
