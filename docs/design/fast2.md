@@ -1637,3 +1637,12 @@ commit, and what was looked at and left.
   block of 43.
 - *A directory count that is not the chain's length* (rst 8, the ROM's LOAD): some hand-edited directories
   have one. The count is what keeps another file's block out, so it stays.
+
+**The gate on 74b1d30** (VICE in the container, `tools/ci/gate.py`, the hook, loader and release classes:
+`^tests\.|\.Hook|\.HkBoot|test_hook_d9|\.Ld|test_hkhammer`, 71 classes a cell): stock ROMs 70 pass; JiffyDOS
+drive ROM 70 pass (`Walk` with it); JiffyDOS KERNAL and drive 70 pass; JiffyDOS KERNAL 67 pass and 3 fail, all
+three the one test `test_drive8_1581` (`Hook`, `HookOn`, `HookNtsc`: a 1581 as drive 8 is declined with rst 11,
+the bus probe, where the test wants 12; the ROM loads either way), which fails the same way on b92da65. One
+class a cell has no OS image here. The whole gate (139 classes) ran on dd5bed2 with stock ROMs: 100 pass, 34
+without the image, the 3 known lab reds, and 2 monitor timeouts under a loaded host that passed in the run
+above. `make test-host`: 63 OK. Not run: hardware.
