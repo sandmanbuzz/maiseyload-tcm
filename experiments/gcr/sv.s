@@ -23,6 +23,11 @@
         stx kj + 2
         jsr kc
 .endmacro
+.macro kcf t                    ; the same for a target in page $FF (hookres.s kx)
+        ldx #<t
+        jsr kx
+.assert >t = $ff, error, "sv: kcf's page"
+.endmacro
 ; The writer's variables: the command buffer past the M-E that started it (no command comes in the session)
 v_t     = $0208                 ; v_r1: the byte
 v_p     = $52                   ; v_rx: the page's pointer (the GCR's scratch: not in use while receiving)
@@ -700,9 +705,9 @@ v_smr:    .byte "M-", 'R' | $80
 lsn:    lda #$6f
 lis:    pha
         lda #8
-        kcl LISTEN
+        kcf LISTEN
         pla
-        kcl SECOND
+        kcf SECOND
         rts
 kout:   stx sv_kx
         sty sv_ky

@@ -227,7 +227,7 @@ rgl:    .byte <(PORT - ASR), <(PORT - REL), <(PORT - ASR), <(PORT - REL)
 ; holds; it answers with C, A, X, Y as the KERNAL's LOAD or SAVE does, or with V set (X as it came): not for
 ; us, and the original ILOAD (its own A 0: a load) or ISAVE runs as if we had not been there. A verify,
 ; another device, a signature that does not hold: the original at once. kc: a KERNAL call from the resident
-; part (kj's operand the target; A in, A, X, Y and C out; IRQs as the KERNAL leaves them, off on return;
+; part (kj's operand the target; A in, A, Y and C out, X lost; IRQs as the KERNAL leaves them, off on return;
 ; hb35 is the resident part's, set on its entry). ISAVE's ABI: $C1/$C2 to $AE/$AF, $BA, $BB/$B7; A, X, Y
 ; carry nothing ($F5DD stored them), so X is free for the mode.
 stsrc:
@@ -266,18 +266,16 @@ pass:   jmp (orig)
 spass:  jmp (sorig)
 shook:  ldx #$80                ; ISAVE
         bne hk2
-kc:     pha
-        lda hs01
-        sta $01
-        pla
+kc:     ldx hs01                ; (X: no call takes one, none's is used)
+        stx $01
 kj:     jsr $ffff
         sei
-        pha
-        lda hb35
-        sta $01
-        pla
+        ldx hb35
+        stx $01
         rts
-sorig:  .word $f5ed
+        .res STUB + $57 - *     ; free; sorig, hook and shook stay where an older stub has them (a reinstall
+sorig:  .word $f5ed             ; over a live one reads its orig and sorig, and compares with hook and shook)
+.assert shook = STUB + $40, error, "hook: shook moved"
 stend:
 STN     = stend - STUB
         .org stsrc + STN
