@@ -2772,6 +2772,7 @@ class Hook(unittest.TestCase):
     byte-exact inside [load, end), the fill outside it, $0800-$1FFF, RAM $FFFA-$FFFF, the jiffy clock after
     it, and prints the times (CIA 2's cycles; the hook's snaps: tk the I0, M-W and M-E; tb srv5 in a session;
     td the directory; tr every block; tq QUIT and the DOS back)."""
+    PARK = 0                        # $22 after QUIT: the RES build's hand leaves 0 (the next I0 reads a header)
     EXTRA = ()
     RG15 = 0
     K = 10
@@ -3068,8 +3069,8 @@ class Hook(unittest.TestCase):
             park = self.dmem(v, 0x22)
             print("hook stale: $22 %d after QUIT, the file's last track %d" % (park, r["chain"][-1][0]),
                   file=sys.stderr)
-            self.assertEqual(park, 0, "hand's park: $22 %d (0: the next LOAD's I0 reads a header)" % park)
-            park = 9                                    # where hand parks the head (zone 1)
+            self.assertEqual(park, self.PARK, "QUIT's park: $22 %d, not %d" % (park, self.PARK))
+            park = 9                                    # where the head sits (zone 1)
             for d in (1, -1, 2, -2, None):
                 t = 0 if d is None else park + d
                 what = "stale $22 %d" % t
@@ -4187,6 +4188,7 @@ class HookSaveTrace(HookSave):
 class HookOn(Hook):
     """The screen-on build (ldtool scron: SCRON, non-RES, ATN-paced send): the screen and the sprites stay on
     through the LOAD, every byte still right. fast2.md, "A screen-on build", design A: about 7.55 s of file."""
+    PARK = 9                       # non-RES: srv5's QUIT parks on track 9, $22 kept (hand's 0 is RES only)
     FILE_MAX, FILE_MIN = 8.0, 7.0  # 7.38 s here (6.55 s blanked)
 
     def image(self, tag, prg, **kw):
