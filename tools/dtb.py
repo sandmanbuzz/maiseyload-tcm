@@ -176,6 +176,7 @@ def peek_ram(v, start, end):
 
 MONITOR_BEFORE_SAVE = []
 KEEP = []
+BLANK = []      # --blank IMG: the disk DTB saves to and loads from, in place of a c1541 blank (a .g64 keeps its layout)
 IEC = []        # --iec DIR: the LOAD's IEC trace and the memory images it needs (tools/iecvice.py)
 
 
@@ -312,13 +313,16 @@ def iec_dump(v, raw, std, op, scout=False):
 def run_one(std, loader, install, timeout, allow_stock_load=False, allow_stock_save=False, scout=False):
     with tempfile.TemporaryDirectory(prefix="dtb") as work:
         boot, blank = build_images(work, loader)
+        if BLANK:
+            blank = os.path.join(work, "blank" + os.path.splitext(BLANK[0])[1])
+            shutil.copy(BLANK[0], blank)
         extra = [f"-{std}", "-drive8type", "1541", "-drive8truedrive", "+virtualdev8"]
         out = {"std": std, "dtb_version": "1.1", "dtb_zip_sha256": SHA256,
                "loader": os.path.basename(loader) if loader else "none",
                **rom_configuration()}
         with contextlib.ExitStack() as keep, vicetest.Vice(boot, extra=extra, boot_device=None) as v:
             if KEEP:                # --keep DIR: the disk as the SAVE left it (VICE quit first), also after a hang
-                keep.callback(shutil.copy, blank, os.path.join(KEEP[0], f"dtb-{std}.d64"))
+                keep.callback(shutil.copy, blank, os.path.join(KEEP[0], f"dtb-{std}" + os.path.splitext(blank)[1]))
             v.wait_for("ready.", timeout=30)
             stock_vectors = vectors(v)
             if loader:
@@ -400,8 +404,10 @@ def run_one(std, loader, install, timeout, allow_stock_load=False, allow_stock_s
         c1541(blank, "-read", DATA_NAME, saved)
         with open(saved, "rb") as f:
             same = f.read() == DATA_START.to_bytes(2, "little") + DATA
-        with open(blank, "rb") as f:
-            out["disk_problems"] = d64_problems(f.read())
+        out["disk_problems"] = []
+        if blank.endswith(".d64"):          # a .g64 is checked by the c1541 read above only
+            with open(blank, "rb") as f:
+                out["disk_problems"] = d64_problems(f.read())
         out["save_verified"] = same and not out["disk_problems"]
         return out
 
@@ -425,12 +431,14 @@ def main(argv=None):
                    help="fail if measured SAVE throughput is below this floor")
     r.add_argument("--timeout", type=int, default=600, help="host seconds per step")
     r.add_argument("--keep", help="a directory to copy the benchmark's disk into after the run (debugging)")
+    r.add_argument("--blank", help="the disk image (.d64 or .g64) to SAVE to and LOAD from, in place of a fresh c1541 blank")
     r.add_argument("--iec", help="a directory for the IEC trace of the LOAD: two runs, the first untraced (tools/iecvice.py)")
     r.add_argument("--monitor", action="append", default=[],
                    help="a VICE monitor command sent just before the SAVE (debugging; repeatable)")
     a = ap.parse_args(argv)
     MONITOR_BEFORE_SAVE[:] = getattr(a, "monitor", [])
     KEEP[:] = [a.keep] if getattr(a, "keep", None) else []
+    BLANK[:] = [a.blank] if getattr(a, "blank", None) else []
     IEC[:] = [a.iec] if getattr(a, "iec", None) else []
     for name in ("min_load_bps", "min_save_bps"):
         value = getattr(a, name, None)

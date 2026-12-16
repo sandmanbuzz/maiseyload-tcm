@@ -186,6 +186,9 @@ class E4(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertIn('"hello', out)
         self.assertIn("664 blocks free", out)
+        if os.path.isdir("/out"):           # run.sh with BREADBIN_CI_OUT: the formatted disk, for tools/dtb.py --blank
+            import shutil
+            shutil.copy(im, "/out/fmt_e4.g64")
 
 
 class E5(E4):
