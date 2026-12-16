@@ -697,20 +697,6 @@ h7e:    bit hst
         ldy #7
         jmp kcmd
 .endif
-ctab:
-ci0:    .byte "I0"
-c7e:    .byte "M-W", $7e, $00, $01, $00
-cmr:    .byte "M-R", $22, $00, 1
-cmw:    .byte "M-W", $00, $05, $00
-cme:    .byte "M-E", $00, $05
-.ifdef H81
-cmt:    .byte "M-R", $e9, $a6, 1
-.else
-cmt:    .byte "M-R", $c6, $e5, 1
-.endif
-bo:     .byte 0, 0
-bn:     .byte 0, 0
-kst:    .byte 0, 0
 
 ; hstop (cmd's): RUN/STOP between commands, read from the keyboard (IRQs are off): QUIT, the state back,
 ; the DOS back, and BREAK as the ROM's ILOAD answers it (C set, A 0; the keyboard buffer emptied)
@@ -911,15 +897,6 @@ hrti:
 .ifdef BST
 nmf:    .byte 0
 .endif
-hvx:    .word hrti, $fce2, hrti ; NMI, (reset: the ROM's), IRQ
-hv:     .byte $40
-hsp:    .byte 0
-hsa:    .byte 0
-hz:     .res 5
-hcra:   .byte 0
-hcrb:   .byte 0
-hmd:    .byte 0                 ; 0 a load, $80 a save (the stub's X)
-hst:    .byte 0                 ; bit 7 clear: a name of "*" (hm5; h7e)
-hd11:   .byte 0
-hd15:   .byte 0
-hvec:   .res 6
+.ifndef HDATP                   ; the data (hookdat.s): in h4's page-align pad when it fits
+        .include "hookdat.s"
+.endif

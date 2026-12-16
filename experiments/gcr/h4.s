@@ -1161,6 +1161,12 @@ kerr:   .byte 0
 tl:     .res 4
 le:     .res 2
 .endif
+.ifdef HOOK                     ; the hook's data in the pad when it fits (hookdat.s), else hookres.s places it
+.if (256 - (* & 255)) & 255 >= HDATN
+HDATP   = 1
+        .include "hookdat.s"
+.endif
+.endif
         .res (256 - (* & 255)) & 255     ; page-align by address: .align counts from the segment, not the .org
 U:      rx_u
 U2:     .res 256
