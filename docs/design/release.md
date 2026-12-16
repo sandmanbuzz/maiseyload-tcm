@@ -252,16 +252,15 @@ Kept out of this repository: it is a personal communication.
 ## The release note (draft; the owner revises it interactively)
 
 Owner's edits of 2026-12-16 are in: the Krill line, MANXLOAD "a little slower", a world-record subhead
-(its wording waits for the owner's sign-off). The @-fields fill from the claim run on the tag.
+(signed off by the owner, 2026-12-16). The @-fields fill from the claim run on the tag.
 
 > **MAISEYLOAD/TCM @BUILD@**
 >
 > ### World record: the fastest LOAD and SAVE on a stock C64 and 1541
 >
 > No KERNAL loader and no cartridge on the public comparison table, or on our own cartridge bench, loads
-> or saves faster with nothing added to a stock C64 and 1541. To take the crown, show a DTB 1.1 run that
-> beats @LOAD@ bytes a second in or @SAVE@ out on that machine. Transwarp loads faster, but it is not a
-> KERNAL loader: it needs its own encoded files and cannot save.
+> or saves faster on a stock C64 and 1541. Only a specialized system beats it: Transwarp loads faster, but
+> needs its own encoded files and cannot save. Nobody in the general-purpose KERNAL loader department does.
 >
 > A KERNAL LOAD and SAVE replacement: @RATIO@x the KERNAL's LOAD, @LOAD@ bytes a second in, @SAVE@ out
 > (DTB 1.1, 177 blocks). No cartridge, cable or ROM; files stay ordinary CBM DOS files.
