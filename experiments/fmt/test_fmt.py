@@ -188,7 +188,17 @@ class E4(unittest.TestCase):
         self.assertIn("664 blocks free", out)
         if os.path.isdir("/out"):           # run.sh with BREADBIN_CI_OUT: the formatted disk, for tools/dtb.py --blank
             import shutil
-            shutil.copy(im, "/out/fmt_e4.g64")
+            shutil.copy(im, "/out/fmt_%s.g64" % type(self).__name__.lower())
+
+
+class E4S(E4):
+    """E4 with the drive at 297 rpm: the phase is disk time, so it should not move (fmt/skew)."""
+    EXTRA = ("-drive8rpm", "29700")
+
+
+class E4F(E4):
+    """E4 with the drive at 303 rpm."""
+    EXTRA = ("-drive8rpm", "30300")
 
 
 class E5(E4):

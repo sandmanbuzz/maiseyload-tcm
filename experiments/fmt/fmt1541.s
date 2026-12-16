@@ -36,7 +36,7 @@ H18  = $06d8            ; the first five GCR bytes of 18/0's header, put here by
 ; (7505 at 28 on 19): 210.2 ms. So the erase starts PHD+9.82 ms (mod a turn) after it, all disk time, so rpm
 ; cancels to 0.1 ms; two half steps (12.84 ms) and dly units of 1.284 ms make it up. PHD=0: no phase.
 .ifndef PHD
-PHD  = 100
+PHD  = 110
 .endif
 PWU  = (PHD * 1000 - 3020 + 642) / 1284
 
