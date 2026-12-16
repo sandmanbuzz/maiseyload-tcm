@@ -1245,6 +1245,8 @@ The installer is the PRG at `$0801` (SYS `$080D`). It sets RAM `$FFFA`/`$FFFB` o
 - *The bus:* drive 8 must be alone, because the up-link is ATN. Since lane H the hook checks this first and gives the LOAD to the ROM when another device answers ("Other devices (lane H)").
 - *Unsupported:* RS-232 (CIA 2's NMIs go to the RTI).
 - *Untested:* JiffyDOS ROMs, sprites during the transfer, a second drive.
+- *`"*"` is always the first file (owner, 2026-12-16; a deliberate break with the DOS).* `"*"`, `":*"`, `"0:*"` and `"*X"` load the disk's first matching entry. The 1541 DOS gives a bare `"*"` the last file it opened (`$7E`/`$026F`, kept across a disk change until the drive's reset); after `LOAD"*"`, a disk change and `LOAD"*"` that is the old disk's track and sector. A LOAD drops a `":"` or `"0:"` prefix (any other colon goes to the ROM). When the hook gives a `"*"` name to the ROM (another device, or a fallback), it writes `$7E` 0 first (`h7e`), so the ROM searches the directory too (`tests/test_star_vice.py`: Star, StarRom).
+- *Known, untested and not planned:* JiffyDOS's drive skew (interleave) setting (owner, 2026-12-16: too niche to count as a corner case).
 
 **Review (hostile, by the author; no separate reviewer was run).**
 - *Fixed: the stub passed its signature byte in A.* The first runs fell back with rst 1 because `$90` started as `$D1`. hmain now begins with `LDA #0`. The test caught it.
