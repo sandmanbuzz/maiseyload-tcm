@@ -22,6 +22,9 @@ class Release(unittest.TestCase):
     NAME, FILE, HOOK, ON, BUILD = "MAISEYLOAD", "MAISEYLOAD/TCM", "MAISEYLOAD/HOOK", "MANXLOAD/TCM", "BUILD TEST"
     NOTE = "MANX: SCREEN ON"
     ART = ["================", "IN MEMORY OF", " MOUSE", "================"]
+    with open(os.path.join(ROOT, "release", "dirart.txt"), encoding="ascii") as f:
+        DIRART = [ln.rstrip("\n") for ln in f if ln.rstrip("\n")]    # the shipped art: no build line, no -ON note
+    DIRTEXT = ["mouse/tcm", "pending/tcm", "tcm . 2026"]                 # its rows that list as plain text
 
     def test_autostart_list_and_reload(self):
         r = reldisk.hook_build()
@@ -190,11 +193,12 @@ class Release(unittest.TestCase):
 
     def test_scratch(self):
         """The DEL entries share the directory's first block (18/1) as their chain, so a scratch that freed it
-        would free the live directory. They are locked: S0:IN MEMORY* scratches none, S0:* only the four
-        files (the stage, the hook, the -ON build, README and its text), and the art is still listed after."""
-        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
-                                  readme_text=b"HELLO\r", art=self.ART, file=self.FILE,
-                                  on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
+        would free the live directory. They are locked: on the shipped directory, S0:MOUSE* scratches none,
+        S0:* only the five files (the stage, the hook, the -ON build, README and its text), and the art is still
+        listed after."""
+        img, ents = reldisk.build(self.NAME, None, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
+                                  readme_text=b"HELLO\r", art=self.DIRART, file=self.FILE,
+                                  on=(self.ON, reldisk.hook_prg(scron=True)))
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)
@@ -202,7 +206,7 @@ class Release(unittest.TestCase):
             v.wait_for("ready.", timeout=60, after="run")
             v.type("new\n?chr$(147)\n")
             v.type('1 forn=1to2:readc$:open15,8,15,c$:input#15,a,b$,c:close15:print"s:"a;c:next\n')
-            v.type('2 data"s0:in memory*","s0:*"\nrun\n')
+            v.type('2 data"s0: mouse*","s0:*"\nrun\n')
             s = v.wait_for("s: ", timeout=120, after="run")
             deadline = time.time() + 60
             while "ready." not in s.split("run")[-1] and time.time() < deadline:   # both lines whole
@@ -215,18 +219,19 @@ class Release(unittest.TestCase):
             v.wait_for("ready.", timeout=60, after='"$",8')
             v.type("list\n")
             s = v.wait_for("blocks free", timeout=30)
-            for ln in self.ART + [self.BUILD]:
-                self.assertIn('"%s"' % ln.lower().ljust(16) if len(ln) == 16 else ln.lower(), s)
+            for ln in self.DIRTEXT:
+                self.assertIn(ln, s)
             self.assertIn("664 blocks free", s, "the BAM gave back every file block and kept the directory's")
 
     def test_validate(self):
         """The README tells a user to validate after a RUN/STOP in a SAVE: the stock DOS's V on the whole
-        disk (the build line and the art are closed DEL entries with no blocks) ends 00, and leaves the
-        directory listing and the blocks-free count as they were (the count, not the BAM's bitmap)."""
+        disk as shipped (the art is closed DEL entries with no blocks, three directory sectors) ends 00, and
+        leaves the directory listing and the blocks-free count as they were (the count, not the BAM's bitmap),
+        the header still on the screen under the listing."""
         subs = {"NAME": self.NAME, "BUILD": self.BUILD, "RATIO": "20", "LOAD": "8,174", "SAVE": "3,079", "ONFILE": self.ON}
-        img, ents = reldisk.build(self.NAME, self.BUILD, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
-                                  readme_text=reldisk.story(subs), art=self.ART, file=self.FILE,
-                                  on=(self.ON, reldisk.hook_prg(scron=True), self.NOTE))
+        img, ents = reldisk.build(self.NAME, None, hook=self.HOOK, prg=reldisk.hook_prg(), readme=reldisk.typer_prg(),
+                                  readme_text=reldisk.story(subs), art=self.DIRART, file=self.FILE,
+                                  on=(self.ON, reldisk.hook_prg(scron=True)))
         path = os.path.join(ROOT, "build", "t_release.d64")
         with open(path, "wb") as f:
             f.write(img)
@@ -251,6 +256,10 @@ class Release(unittest.TestCase):
             after = listing()
             self.assertEqual(after, before, "V changed the directory or the blocks free")
             self.assertEqual(len(before), len(ents) + 2, "header, entries, blocks free")
+            self.assertEqual(len(ents), 21)
+            self.assertIn('"maiseyload', before[0], "the header scrolled off")
+            for ln in self.DIRTEXT:
+                self.assertTrue(any(ln in b for b in before), ln)
 
     def stop_out(self, v):
         """RUN/STOP out of the typer: held (VICE's Escape) until it clears the screen, let go (it waits for

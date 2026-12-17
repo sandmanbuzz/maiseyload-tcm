@@ -50,22 +50,26 @@ runs it in VICE. In directory order:
 | `MAISEYLOAD/TCM` | PRG | the boot stage (`release/stage.s`, 3 blocks). First, so `LOAD"*",8,1` and `RUN` fast-loads the hook and installs it ("The boot stage"). |
 | `MAISEYLOAD/HOOK` | PRG | the hook (RES, BST), at interleave 13; also loadable with the KERNAL: `LOAD"MAISEYLOAD/HOOK",8,1` and `RUN` |
 | `MANXLOAD/TCM` | PRG | the screen-on build (`ldtool.py --hook --screen-on`), loaded by the KERNAL |
-| `MANX: SCREEN ON` | DEL< | what the line above is, for a reader of the directory alone |
-| `BUILD ...` | DEL< | the build line: version and short hash |
+| art lines | DEL< | the owner's directory art (`release/dirart.txt`, 16 entries of 16 bytes, `{xx}` for graphics bytes); its first line says the -ON build is the screen-on one |
 | `README` | PRG | our typer (`release/typer.s`) |
-| `README TEXT` | SEQ | the story (`release/readme.txt`) |
-| art lines | DEL< | the directory art, one entry a line, `{xx}` for graphics bytes |
+| `README TEXT` | SEQ | the story (`release/readme.txt`); the build id is on its first page |
+
+21 entries: with the header and BLOCKS FREE, 23 lines and the cursor, so the header stays on the screen.
+There is no build line in the listing (owner, 2026-12-17: "It whispers. No sticker from it"): `--art`
+drops it, and `--build` only fills `@BUILD@` in the story. The art rows are locked DEL (`DEL<`, owner
+2026-12-17): chained to 18/1 so VALIDATE passes, locked so `S0:*` cannot free the directory's block.
 
 The name is the owner's, committed 2026-12-15: `MAISEYLOAD/TCM`; the stage takes it and the hook PRG is
 `MAISEYLOAD/HOOK` (owner, 2026-12-16). The -ON file is `MANXLOAD/TCM` (owner, 2026-12-16:
 Maisey is a tuxedo Manx, no tail). The name alone does not say it is the screen-on build, so a DEL line
-under it does (`--on-note`; its wording is a working choice). Names are at most 16 PETSCII
+under it said so (`--on-note`); the shipped disk says it in the art's first line instead, so `--on-note`
+is not used with `--art`. Names are at most 16 PETSCII
 bytes; `reldisk.pet` refuses lower case and the ASCII characters PETSCII draws as other glyphs.
 
 ```sh
 python3 tools/reldisk.py --out build/release.d64 --name MAISEYLOAD --file MAISEYLOAD/TCM \
-    --prg <tagged hook PRG> --hook-file MAISEYLOAD/HOOK --on-file MANXLOAD/TCM --on-prg <tagged -ON PRG> --on-note "MANX: SCREEN ON" \
-    --build "BUILD <hash>" --typer --story --ratio <x> --load <B/s> --save <B/s> --art art.txt
+    --prg <tagged hook PRG> --hook-file MAISEYLOAD/HOOK --on-file MANXLOAD/TCM --on-prg <tagged -ON PRG> \
+    --build "BUILD <hash>" --typer --story --ratio <x> --load <B/s> --save <B/s> --art release/dirart.txt
 ```
 
 Give `--prg` and `--on-prg` for the shipped disk: without them reldisk builds both from the working tree,

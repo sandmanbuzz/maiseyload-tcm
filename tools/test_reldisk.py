@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reldisk  # noqa: E402
 import d64lay  # noqa: E402  (reldisk put experiments/gcr on the path)
 
+TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 class RelDisk(unittest.TestCase):
     PRG = b"\x01\x08" + bytes(range(256)) * 3            # 770 bytes: 4 blocks
@@ -15,8 +17,8 @@ class RelDisk(unittest.TestCase):
         img, ents = reldisk.build("MAISEYLOAD", "BUILD 1E3F", self.PRG, readme=b"\x01\x08\x00\x00",
                                   readme_text=b"HELLO\r", art=["=" * 16, " {B0}{AE} CAT"], file="MAISEYLOAD/TCM")
         self.assertEqual(d64lay.validate(bytearray(img)), [])
-        self.assertEqual(ents, [(0x82, 4, b"MAISEYLOAD/TCM"), (0xC0, 0, b"BUILD 1E3F"), (0x82, 1, b"README"),
-                                (0x81, 1, b"README TEXT"), (0xC0, 0, b"=" * 16), (0xC0, 0, b" \xb0\xae CAT")])
+        self.assertEqual(ents, [(0x82, 4, b"MAISEYLOAD/TCM"), (0xC0, 0, b"BUILD 1E3F"), (0xC0, 0, b"=" * 16),
+                                (0xC0, 0, b" \xb0\xae CAT"), (0x82, 1, b"README"), (0x81, 1, b"README TEXT")])
         bam = img[d64lay.offset(18, 0):d64lay.offset(18, 0) + 256]
         self.assertEqual(bam[0x90:0xa0], b"MAISEYLOAD".ljust(16, b"\xa0"))
         self.assertEqual(bam[0xa2:0xa4], b"TC")
@@ -207,6 +209,49 @@ class RelDisk(unittest.TestCase):
         self.assertEqual(d64lay.chain_of(img, b"MANXLOAD/TCM")[1], reldisk.hook_prg(scron=True))
         n = -(-(len(reldisk.hook_prg())) // 254)
         self.assertEqual(js["entries"][1], ["PRG", n, "MAISEYLOAD/HOOK"])
+
+    SPEC = [bytes.fromhex(r) for r in (
+        "20202020adc02053435245454e204f4e",
+        "20202020202020202020202020202020",
+        "a6a6a6a6a62020202020202020202020",
+        "a6a6a6a6a6a620202020202020202020",
+        "dfa6a6a6a6a6a6202020202020202020",
+        "204d4f5553452f54434d202020202020",
+        "2020dfa2a2a2a2a2a220202020202020",
+        "202020dfa6a6a6a6a6a6202020202020",
+        "20202050454e44494e472f54434d2020",
+        "2020202020dfafafafd3afaf20202020",
+        "202020202020dfa6a6a6a6a6a6202020",
+        "20202020202020dfa6a6a6a6a6a62020",
+        "2020202020204b495454454ece54434d",
+        "202020202020202020dfa6a6a6a6a6a6",
+        "20202020202020202020dfa6a6a6a6a6",
+        "20202020202054434d202e2032303236",
+    )]
+
+    def test_dirart(self):
+        """release/dirart.txt is the owner's directory art byte for byte (art/dir-art-spec.md rows 4-19); with --art
+        the disk lists the three PRGs, the art and the README pair last: 21 entries, no build row, 3 dir sectors."""
+        rc, js, img = self.run_main("--name", "MAISEYLOAD", "--file", "MAISEYLOAD/TCM", "--build", "B",
+                                    "--on-file", "MANXLOAD/TCM", "--art", os.path.join(TREE, "release", "dirart.txt"),
+                                    "--typer", "--story", "--ratio", "20", "--load", "8,174", "--save", "3,079")
+        self.assertEqual(rc, 0, js)
+        img = bytearray(img)
+        self.assertEqual(d64lay.validate(img), [])
+        names = [e[2] for e in js["entries"]]
+        self.assertEqual(len(names), 21, names)
+        self.assertEqual(names[:3], ["MAISEYLOAD/TCM", "MAISEYLOAD/HOOK", "MANXLOAD/TCM"])
+        self.assertEqual(names[-2:], ["README", "README TEXT"])
+        self.assertTrue(all(e[0] == "DEL<" for e in js["entries"][3:19]))
+        raw, t, s = [], 18, 1
+        sectors = []
+        while t:
+            sectors.append((t, s))
+            blk = img[d64lay.offset(t, s):d64lay.offset(t, s) + 256]
+            raw += [blk[i + 5:i + 21] for i in range(0, 256, 32) if blk[i + 2]]
+            t, s = blk[0], blk[1]
+        self.assertEqual(sectors, [(18, 1), (18, 4), (18, 7)])
+        self.assertEqual([bytes(r) for r in raw[3:19]], self.SPEC)
 
     def test_main_refuses(self):
         for args in (("--on-prg", "x.prg"), ("--on-note", "N"), ("--story",), ("--story", "--ratio", "20", "--load", "1")):

@@ -1,0 +1,16 @@
+    {AD}{C0} SCREEN ON
+                
+{A6}{A6}{A6}{A6}{A6}           
+{A6}{A6}{A6}{A6}{A6}{A6}          
+{DF}{A6}{A6}{A6}{A6}{A6}{A6}         
+ MOUSE/TCM      
+  {DF}{A2}{A2}{A2}{A2}{A2}{A2}       
+   {DF}{A6}{A6}{A6}{A6}{A6}{A6}      
+   PENDING/TCM  
+     {DF}{AF}{AF}{AF}{D3}{AF}{AF}    
+      {DF}{A6}{A6}{A6}{A6}{A6}{A6}   
+       {DF}{A6}{A6}{A6}{A6}{A6}{A6}  
+      KITTEN{CE}TCM
+         {DF}{A6}{A6}{A6}{A6}{A6}{A6}
+          {DF}{A6}{A6}{A6}{A6}{A6}
+      TCM . 2026

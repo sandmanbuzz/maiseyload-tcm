@@ -1,5 +1,5 @@
 """reldisk: build the release D64: the boot stage first, the hook PRG second, then the screen-on build, the
-build line, the README pair and the directory art (docs/design/release.md).
+build line (if any), the directory art and the README pair last (docs/design/release.md).
 
 Every name is at most 16 PETSCII bytes. Text is written as given for $20-$5D (upper case, digits,
 punctuation; `[` and `]` are PETSCII's own) and `{xx}` puts a raw byte, for graphics. Lower case, `\\`
@@ -17,7 +17,8 @@ PRG's claim run.
 interleave 13 (by the T/S the stage was built with); --no-stage puts the hook itself first under --file.
 --prg defaults to the hook as ldtool builds it from this tree; --on-prg to its screen-on build (SCRON), next
 on the disk, with --on-note as a DEL line right under it, saying what it is. --art is a text file, one line per entry
-(blank lines skipped). Prints {"out", "entries": [[type, blocks, name], ...]}."""
+(empty lines skipped, spaces kept: release/dirart.txt is the disk's). --art writes no build line;
+the build id is on README TEXT's first page. Prints {"out", "entries": [[type, blocks, name], ...]}."""
 import argparse
 import json
 import os
@@ -71,7 +72,8 @@ def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=Non
           info=None, **fault):
     """The D64's bytes and its entries [(type, blocks, name bytes)] in directory order. name is the
     disk's; file, the first file's (default: name); on, (name, PRG[, note]) of the screen-on build, after
-    the first file (and the hook), and note a DEL line right under it.
+    the first file (and the hook), and note a DEL line right under it; build_line None: no build line.
+    The art follows, and README and README TEXT come last (owner's directory art, 2026-12-17).
     hook: the boot stage (release/stage.s) is the first file, and prg goes second under this name at
     interleave HOOKIL; the stage reads it by the T/S it was built with. info, a dict, gets the stage's bytes,
     labels and the hook's chain; fault, a test's faults: ck_xor (a wrong CK), sig (stage_prg)."""
@@ -94,15 +96,16 @@ def build(name, build_line, prg, readme=None, readme_text=None, art=(), file=Non
         if len(on) > 2 and on[2]:
             d.entry(del_entry(pet(on[2])))
             d.ents.append(on[2])
-    d.entry(del_entry(pet(build_line)))
-    d.ents.append(build_line)
+    if build_line is not None:
+        d.entry(del_entry(pet(build_line)))
+        d.ents.append(build_line)
+    for line in art:
+        d.entry(del_entry(pet(line)))
+        d.ents.append(line)
     if readme:
         d.add(b"README", readme)
     if readme_text:
         d.add(b"README TEXT", readme_text, ftype=SEQ)
-    for line in art:
-        d.entry(del_entry(pet(line)))
-        d.ents.append(line)
     d._bam()                                                      # entry() may take a directory block
     bad = d64lay.validate(d.img)
     if bad:
@@ -238,7 +241,7 @@ def main(argv=None):
     ap.add_argument("--ratio", help="the claim's LOAD as a multiple of the KERNAL's, as printed, e.g. 20 (DTB's ratio)")
     ap.add_argument("--load", help="the claim's LOAD figure as printed, e.g. 8,174 (B/s)")
     ap.add_argument("--save", help="the claim's SAVE figure as printed, e.g. 3,079 (B/s)")
-    ap.add_argument("--art", help="directory art: one entry per line")
+    ap.add_argument("--art", help="directory art, one entry a line (release/dirart.txt); replaces the build line")
     ap.add_argument("--hook-file", default="MAISEYLOAD/HOOK", help="the hook PRG's name, second; the first file is the boot stage")
     ap.add_argument("--no-stage", action="store_true", help="no boot stage: the hook itself is the first file")
     a = ap.parse_args(argv)
@@ -249,7 +252,7 @@ def main(argv=None):
     art = []
     if a.art:
         with open(a.art, encoding="ascii") as f:
-            art = [ln.rstrip("\n") for ln in f if ln.strip()]
+            art = [ln.rstrip("\n") for ln in f if ln.rstrip("\n")]
     try:
         if (a.on_prg or a.on_note) and not a.on_file:
             raise ValueError("--on-prg and --on-note need --on-file")
@@ -263,7 +266,7 @@ def main(argv=None):
         readme = typer_prg() if a.typer else rd(a.readme) if a.readme else None
         text = story(subs) if a.story else rd(a.readme_text) if a.readme_text else None
         on = (a.on_file, rd(a.on_prg) if a.on_prg else hook_prg(scron=True), a.on_note) if a.on_file else None
-        img, ents = build(a.name, a.build, rd(a.prg) if a.prg else hook_prg(),
+        img, ents = build(a.name, None if a.art else a.build, rd(a.prg) if a.prg else hook_prg(),
                           readme, text, art, a.file, on, None if a.no_stage else a.hook_file)
     except (ValueError, AssertionError) as e:
         print(json.dumps({"error": str(e)}))
