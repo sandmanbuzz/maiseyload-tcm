@@ -260,48 +260,16 @@ not when the installer declines (PAL-N) and not in the TEST build. Two lines, as
   text. Done in code; the owner is trying it in VICE. Leaving the typer gives the ROM's lower/upper set back
   (the font lives at $3000, in BASIC memory).
 
-## The submission note (draft; the owner sends it)
+## The release note and the submission
 
-Kept out of this repository: it is a personal communication.
-
-## The release note (draft; the owner revises it interactively)
+The user-facing texts are their own files, derived from this record: `release/note.md` (the release note;
+the owner revises it interactively). The leaderboard submission is a personal communication and is kept
+out of the repository. The texts carry no internal notation, run sheets, process notes or owner-call
+reasons (owner, 2026-12-17: the tracking record and the changelog are separate artifacts, one derived
+from the other). What they rest on stays here.
 
 Owner's edits of 2026-12-16 are in: the Krill line, MANXLOAD "a little slower", a world-record subhead
 (signed off by the owner, 2026-12-16). The @-fields fill from the claim run on the tag.
-
-> **MAISEYLOAD/TCM @BUILD@**
->
-> ### World record: the fastest LOAD and SAVE on a stock C64 and 1541
->
-> No KERNAL loader and no cartridge on the public comparison table, or on our own cartridge bench, loads
-> or saves faster on a stock C64 and 1541. Only a specialized system beats it: Transwarp loads faster, but
-> needs its own encoded files and cannot save. Nobody in the general-purpose KERNAL loader department does.
->
-> A KERNAL LOAD and SAVE replacement: @RATIO@x the KERNAL's LOAD, @LOAD@ bytes a second in, @SAVE@ out
-> (DTB 1.1, 177 blocks). No cartridge, cable or ROM; files stay ordinary CBM DOS files.
->
-> **On the disk.** MAISEYLOAD/TCM is a small boot stage that fast-loads and installs the loader: about
-> 10 s from LOAD to READY on a stock machine, against about 29 s for a plain KERNAL load.
-> MAISEYLOAD/HOOK is the same loader as one plain PRG, quicker on a JiffyDOS C64 and drive.
-> MANXLOAD/TCM keeps the screen on while it loads, and is a little slower. README reads README TEXT.
->
-> **Use.** LOAD"*",8,1, then RUN. Every LOAD and SAVE on device 8 goes through it after that.
-> RUN/STOP-RESTORE takes it out.
->
-> **Limits.** The 1541 must be device 8 and alone on the bus; anything else gets the KERNAL's own LOAD.
-> The screen blanks during transfers (except MANXLOAD on a LOAD). A SAVE is not read back. It lives in
-> RAM at $D000-$FFFF, $02A7-$02FF and $0334-$033B.
->
-> **Credits.** The read loop is derived from study and consultation of Loader by Krill, Copyright 2022
-> Gunnar Ruthenberg (BSD-3; the notice is in the README and the source). Shrydar stepping is Shrydar's
-> idea, by way of Krill. The boot stage's wire is Michael Steil's fastboot1541. Hoshi font: CC0. Our own
-> work: public domain; the test driver tools/vicetest.py: MIT (Konstantinos Patronas).
->
-> **Tested.** VICE (PAL, NTSC, stock and JiffyDOS ROMs) and a C64 Ultimate with a physical 1541. A 1571
-> or a 1581 gets the KERNAL's LOAD.
->
-> \* On a Drean (PAL-N) C64 the loader steps aside; LOAD and SAVE are the KERNAL's own.
-
 What the subhead rests on: obliterator918's table as read 2026-12-12 (plan-0.2 8.8 in the breadbox repo)
 and our cartridge DTBs of the same day (hardware-notes cacec09). Its limits are in the thread's report.
 
