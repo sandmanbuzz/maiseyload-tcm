@@ -235,6 +235,9 @@ Left as an owner option.
 
 **Not run:** hardware (the bench worker's).
 
+**The directory art** (owner, 2026-12-17, the art thread's spec): `release/dirart.txt`, on the disk since
+b09ace1 ("The disk", above).
+
 **The banner** (owner, 2026-12-16, final): `hookins.s` prints it once the hook is installed, both builds,
 not when the installer declines (PAL-N) and not in the TEST build. Two lines, as written:
 
@@ -244,13 +247,12 @@ not when the installer declines (PAL-N) and not in the TEST build. Two lines, as
 ## Not done
 
 - The claim run on the tagged PRG (the owner's 1541 bench), and the disk built from the tag.
-- The directory art (the owner's sketch: the name, the memory-of lines).
 - A hardware run of the -ON build and of the disk itself.
 - **The README afterword: blocks ship** (owner, 2026-12-16: the owner's ship sign-off is no good until it is
   proofed and written to disk). The owner writes it; nothing is drafted for it. It goes in
   `release/readme.txt`, which is not in the hook PRG, so it need not land before the tag.
-- Typer music: the owner is looking for a tune that fits and can be redistributed; none is an option. The
-  typer is silent today.
+- Typer music: **none in this release** (owner, 2026-12-17: out of timebox). Backlog #1 after the release
+  party: "polish we deserve but just can't block on unbounded". The typer is silent.
 - The README's glyph set: **Hoshi** (owner, 2026-12-16), from the CC0 Grafx2 8-bit font collection
   (https://opengameart.org/content/the-collection-of-8-bit-fonts-for-grafx2-r2). `release/hoshi.png` is the
   font as published; `release/hoshi.chr` is the C64 lower/upper set `tools/sfont.py` makes of it, which the
