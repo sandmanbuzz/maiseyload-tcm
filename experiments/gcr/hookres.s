@@ -724,13 +724,16 @@ rok:    ldx #4
         lda w1
         adc #0
         sta $af
+.ifndef H81                     ; (the 1581 hook checks LIMIT per block, as it stores: ld.s a81c)
         cmp #>LIMIT             ; the end past LIMIT (the last block's d1 says, jmx let it come): its bytes are
         bcc rk9                 ; still in the stash, nothing was stored past LIMIT; the ROM's LOAD (rst 7)
         bne rk8
         lda $ae
         beq rk9
 rk8:    jmp r7
-rk9:    jsr stcp
+rk9:
+.endif
+        jsr stcp
 .ifdef RES
         ldy #8                  ; RES: srv5 stays if it answers the probe (its init's guard knows the ROM):
         jsr hprb                ; any foreign ATN hands the drive back to the DOS (srv5.s hand), which then

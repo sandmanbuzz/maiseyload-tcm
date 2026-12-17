@@ -23,7 +23,7 @@ class OnBoot(tsw.Boot):
     def boot(self):
         v, s = super().boot()
         try:
-            tag = s.type('load"%s",8,1' % tsw.R.ON.lower())
+            tag = s.type('load"%s",8,1' % tsw.R().ON.lower())
             v.wait_for("ready.", timeout=120, after=tag)
             tag = s.type("run", keep=True)
             v.wait_for("manxload / tcm", timeout=60, after=tag)
