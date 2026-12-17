@@ -252,7 +252,9 @@ not when the installer declines (PAL-N) and not in the TEST build. Two lines, as
   proofed and written to disk). The owner writes it; nothing is drafted for it. It goes in
   `release/readme.txt`, which is not in the hook PRG, so it need not land before the tag.
 - Typer music: **none in this release** (owner, 2026-12-17: out of timebox). Backlog #1 after the release
-  party: "polish we deserve but just can't block on unbounded". The typer is silent.
+  party: "polish we deserve but just can't block on unbounded". The typer is silent. A tune donation is
+  asked of LukHash (owner, informal, non-blocking); if one comes, it lands and the loader is tagged again
+  (`docs/backlog.md`).
 - The README's glyph set: **Hoshi** (owner, 2026-12-16), from the CC0 Grafx2 8-bit font collection
   (https://opengameart.org/content/the-collection-of-8-bit-fonts-for-grafx2-r2). `release/hoshi.png` is the
   font as published; `release/hoshi.chr` is the C64 lower/upper set `tools/sfont.py` makes of it, which the

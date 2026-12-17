@@ -2,12 +2,17 @@
 
 Front of the queue, in order. The owner set the order on 2026-12-17.
 
-1. **Wrong block count costs about 30 s.** When a directory entry's block count is wrong, the hook's LOAD
+1. **Typer music.** The typer is silent in this release (owner, 2026-12-17: out of timebox). This is backlog
+   #1 after the release party: "polish we deserve but just can't block on unbounded". The owner has
+   informally asked LukHash for a tune donation; it does not block anything. If a tune arrives, it lands
+   and the loader is tagged again. Its credit names the tune, its author and its licence or terms
+   explicitly, as every credit line does.
+2. **Wrong block count costs about 30 s.** When a directory entry's block count is wrong, the hook's LOAD
    takes about 30 s longer. Owner: fix after the release. Fable raised it in the post-attack review (Q2).
-2. **The 18/0 drop: hardware proof.** `idck` takes the disk ID from the first directory block and no longer
+3. **The 18/0 drop: hardware proof.** `idck` takes the disk ID from the first directory block and no longer
    reads 18/0 (74b1d30). Owner: keep it, and prove it in the post-Fable hardware pass (Q1).
-3. **42-block golf.** Not now (owner, Q3). It is listed here so it is not lost.
-4. **The stock TKSA race on a missing name.** The stock KERNAL's TKSA (`$EDD6`) waits for the drive's
+4. **42-block golf.** Not now (owner, Q3). It is listed here so it is not lost.
+5. **The stock TKSA race on a missing name.** The stock KERNAL's TKSA (`$EDD6`) waits for the drive's
    CLK with no timeout. When the drive has no channel to talk on (after `62, FILE NOT FOUND`), the stock
    1541 DOS pulls CLK and releases it about 56 µs later (`$E8F4`, then `$E909` returns, then `$EA4E`). A badline
    or sprite DMA during the C64's poll can miss that pulse, and the LOAD then never returns. This is stock
