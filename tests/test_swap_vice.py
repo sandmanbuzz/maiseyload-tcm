@@ -41,6 +41,7 @@ def R():                                  # (a module-level name for Release wou
 FAST, ROM, STOP = 0, 0xEE, 9
 CNT = 0x03EF                    # the SAVE fallback count: $03E0 INC CNT, JMP the ROM's ISAVE (the stub owns $02A7-$033B)
 BIG = b"BIG"
+HAND = os.environ.get("HOOK_SWAP_HAND") == "1"     # the walk also hands LOADs to the ROM (missing names, no disk)
 
 
 def prg(la, n, tag):
@@ -211,6 +212,28 @@ class Sess:
         self.t.assertNotIn("error", s.split(tag)[-1].lower(), "LOAD\"$\" on %s" % self.cur)
         self.t.assertEqual(rst, ROM, "LOAD\"$\" is the ROM's, the hook untouched (%s)" % self.cur)
 
+    def handoff(self, nodisk=False):
+        """A LOAD the hook hands to the ROM: a name the disk does not hold, or (nodisk) no disk in the drive.
+        It must end in ?FILE NOT FOUND (no hang), rst not FAST, the hook kept, memory at $2000 untouched."""
+        v, L = self.v, self.L
+        self.mon("bank ram", "> %04x ee" % L["rst"], "bank cpu", "f 2000 20ff a5")
+        if nodisk:
+            v._cmd("detach 8")
+            v._cmd("x", wait=1)
+        tag = self.type('load"nope%d",8,1' % self.n if not nodisk else 'load"*",8,1')
+        s = v.wait_for("ready.", timeout=180, after=tag)
+        rst, _ = R().rst_nacc(v, L)
+        tail = s.split(tag)[-1].lower()
+        lo, hi = v.mem(0x0330, 0x0331)
+        self.say("%s: rst %d, %r" % ("no disk" if nodisk else "missing name", rst, tail.split("ready.")[0].strip()[-40:]))
+        ctx = "%s %s: %s" % (self.cur, "no disk" if nodisk else "missing", self.log[-12:])
+        self.t.assertNotEqual(lo | hi << 8, trv.ILOAD_ROM, "the hook was lost, " + ctx)
+        self.t.assertIn("file not found", tail, ctx)
+        self.t.assertNotEqual(rst, FAST, ctx)
+        self.t.assertEqual(bytes(v.mem(0x2000, 0x20ff)), b"\xa5" * 256, "memory untouched, " + ctx)
+        if nodisk:
+            self.attach(self.cur)
+
     def save(self, name, la, n):
         """SAVE name,8 of n fresh bytes at la (TXTTAB, VARTAB set to them), through the hook's fast path."""
         v, m = self.v, self.disks[self.cur]
@@ -331,6 +354,7 @@ class Walk(Boot, unittest.TestCase):
                 ops = ["swap"] * 4 + ["star"] * 5 + ["named"] * 3 + ["dir"]
                 ops += ["save"] * (3 if w else 0) + ["scratch"] * (1 if w and len(live) > 2 else 0)
                 ops += ["stop"] * (2 if BIG in live else 0) + ["check"] * (1 if w else 0)
+                ops += ["miss"] * 3 + ["nodisk"] * 2 if HAND else []         # the ROM's hand (HOOK_SWAP_HAND=1)
                 op = rnd.choice(ops)
                 if op == "swap":
                     s.attach(rnd.choice([k for k in sorted(s.disks) if k != s.cur]))
@@ -356,6 +380,9 @@ class Walk(Boot, unittest.TestCase):
                     s.star("*")                            # fast and byte-exact after the stop
                 elif op == "check":
                     s.detach_check()
+                elif op in ("miss", "nodisk"):
+                    s.handoff(nodisk=op == "nodisk")
+                    s.star(rnd.choice(("*", ":*", "0:*", "*x")))            # fast again right after the ROM's
             for k in self.WRITE:
                 if s.cur != k:
                     s.attach(k)

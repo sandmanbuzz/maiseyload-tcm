@@ -23,6 +23,7 @@ FILES = [   # name, load address, bytes
     (b"OVER", 0xC000, 0x1001),         # ends at $D001: the ROM's (it stores the last byte into the I/O page)
     (b"OVER1", 0xCF80, 0x81),          # the same in one block
     (b"OVER2", 0xCF00, 0x101),         # and in two
+    (b"OVER0", 0xCF05, 0x100),         # block 0 ends on $D000 itself, a block after it
     (b"INBUF", 0x0200, 40),            # below $033C: the ROM's
 ]
 
