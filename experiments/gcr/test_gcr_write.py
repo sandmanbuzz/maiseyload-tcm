@@ -2300,20 +2300,22 @@ class Ld(unittest.TestCase):
         try:
             print("ld diag: regs %s" % " ".join(v._cmd("r").split()[-12:]), file=sys.stderr)
             print("ld diag: stack %s" % " ".join(v._cmd("m 01e0 01ff").split()), file=sys.stderr)
-            print("ld diag: %s" % {k: self.peek(v, L[k], 21).hex() for k in ("us", "pos", "own", "tu", "l0", "l1", "smap")},
+            print("ld diag: %s" % {k: self.peek(v, L[k], 21).hex() for k in ("us", "pos", "own", "tu", "l0", "l1", "smap") if k in L},
                   file=sys.stderr)
-            print("ld diag: dir pat %s" % self.peek(v, L["pat"], 16).hex(), file=sys.stderr)
+            if "pat" in L:
+                print("ld diag: dir pat %s" % self.peek(v, L["pat"], 16).hex(), file=sys.stderr)
             v._cmd("device 8:")
             print("ld diag: drive regs %s" % " ".join(v._cmd("r").split()[-12:]), file=sys.stderr)
             print("ld diag: drive zp %s" % " ".join(v._cmd("m 0000 002f").split()), file=sys.stderr)
             print("ld diag: drive via1 %s" % " ".join(v._cmd("m 1800 180f").split()), file=sys.stderr)
+            print("ld diag: drive stack %s" % " ".join(v._cmd("m 01c0 01ff").split()), file=sys.stderr)
             v._cmd("device c:")
             v._cmd("x")
             print("ld diag: %s" % {k: self.peek(v, L[k], n).hex() for k, n in (
                 ("rst", 1), ("sesf", 1), ("res", 1), ("n", 1), ("nblk", 1), ("trk", 1), ("wcnt", 1), ("tries", 1),
                 ("ncmd", 1), ("nacc", 1), ("nplc", 1), ("nrej", 1), ("nres", 1), ("hid", 6), ("idx", 1), ("rg15", 1),
                 ("frm", 2), ("tms", 20), ("s01", 1), ("mode", 1), ("ftk", 1), ("fsc", 1), ("nn", 1), ("an", 1),
-                ("jj", 1), ("jb", 1), ("kil", 1), ("kkn", 1), ("lbad", 1), ("ncm", 1), ("jmx", 1))}, file=sys.stderr)
+                ("jj", 1), ("jb", 1), ("kil", 1), ("kkn", 1), ("lbad", 1), ("ncm", 1), ("jmx", 1)) if k in L}, file=sys.stderr)
             print("ld diag: $01 %s, REC %s" % (self.peek(v, 1).hex(), self.peek(v, 0xce80, 40).hex()), file=sys.stderr)
             scr = self.peek(v, 0x0400, 1000)
             for i in range(0, 1000, 40):
