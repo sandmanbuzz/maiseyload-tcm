@@ -59,6 +59,23 @@ class SaveFresh(tsw.Boot, unittest.TestCase):
                 s.load("row%d" % i, b"ROW%d" % i)
             s.detach_check()
 
+    def test_job0_slot(self):
+        """Job 0's slot as 127 one-block SAVEs in a row used to leave it ($7F: v_m1 counted there, and the
+        next SAVE made it $80, a READ job): every SAVE after it fast, the slot 1 (OK) after each, the D64
+        as V would find it."""
+        v, s = self.boot()
+        with v:
+            s.attach("W2")
+            s.star("*")
+            for i in range(3):
+                s.mon("> 8:0000 7f")
+                s.save(b"JOB%d" % i, 0x2000, 100)
+                r = v._cmd("m 8:0000 0000")
+                v._cmd("x")
+                self.assertEqual(int(r.split(">8:0000")[-1].split()[0], 16), 1, "job 0's slot after SAVE %d" % i)
+            s.dir()
+            s.detach_check()
+
     def test_new_directory_sector(self):
         """A LOAD before every SAVE (each SAVE meets a fresh DOS), nine files onto a disk of one: the
         eighth needs a second directory sector. Every one fast, and the D64 as V would find it."""
