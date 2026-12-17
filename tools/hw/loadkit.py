@@ -42,7 +42,7 @@ FLEN = 0xCF9C - BASE                # DTB 1.1's shape: 44,956 bytes, 177 blocks
 SEED = 0x0918
 NFIX = 8
 MAXSOAK = 100
-KINDS = {1: "COLD", 2: "WARM", 3: "ROM", 4: "AFTROM", 5: "MISSING", 6: "AFTMISS", 7: "SOAK", 8: "CONTROL"}
+KINDS = {1: "COLD", 2: "WARM", 3: "ROM", 4: "AFTROM", 5: "MISSING", 6: "AFTMISS", 7: "SOAK", 8: "CONTROL", 9: "DIR"}
 FIXED = [(1, 1), (2, 0), (2, 1), (3, 1), (4, 0), (4, 1), (5, 1), (6, 0)]   # (kind, SA), as hwkit.s
 BITS = {1: "kernal result", 2: "file bytes", 4: "bytes outside the file", 8: "path (fallback)",
         16: "error channel", 32: "block count"}
@@ -89,9 +89,10 @@ def fletcher(data):
     return s1, s2
 
 
-def build(soak=0, out=None, badid=False):
+def build(soak=0, out=None, badid=False, dirs=False):
     """-> {d64, prg, soak, runid, nblk, chain, sha256, paths}. runid is new on each call (in the PRG only:
-    the disk is the same each time). badid: the forced fallback (VICE test only)."""
+    the disk is the same each time). badid: the forced fallback (VICE test only). dirs: every SA 0 SOAK is a
+    LOAD"$" right after the hook's quiet LOAD (the handover to the ROM; hwkit.s)."""
     import ldtool
     if not 0 <= soak <= MAXSOAK:
         raise SystemExit("loadkit: --soak is 0 to %d" % MAXSOAK)
@@ -101,7 +102,7 @@ def build(soak=0, out=None, badid=False):
     runid = int.from_bytes(os.urandom(2), "little")
     with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, "hwcfg.inc"), "w") as f:
-            for k, v in (("RUNID", runid), ("SOAK", soak), ("FLEN", FLEN), ("NBLK", h["nblk"]), ("SEED", SEED),
+            for k, v in (("RUNID", runid), ("SOAK", soak), ("DIRS", int(dirs)), ("FLEN", FLEN), ("NBLK", h["nblk"]), ("SEED", SEED),
                          ("HEND", 0x0801 + len(body)), ("HSUM1", s1), ("HSUM2", s2), ("RST", lb["rst"]),
                          ("NACC", lb["nacc"]), ("NCMD", lb["ncmd"]), ("NREJ", lb["nrej"]), ("NRES", lb["nres"]),
                          ("HRS", lb["hrs"]),
@@ -114,7 +115,7 @@ def build(soak=0, out=None, badid=False):
         subprocess.run(["ld65", "-C", os.path.join(tmp, "kit.cfg"), obj, "-o", bin_], check=True)
         with open(bin_, "rb") as f:
             prg = f.read()
-    kit = {"d64": h["d64"], "prg": prg, "soak": soak, "runid": runid, "nblk": h["nblk"], "chain": h["chain"],
+    kit = {"d64": h["d64"], "prg": prg, "soak": soak, "dirs": dirs, "runid": runid, "nblk": h["nblk"], "chain": h["chain"],
            "sha256": hashlib.sha256(h["d64"]).hexdigest()}
     if out:
         os.makedirs(out, exist_ok=True)
@@ -126,9 +127,15 @@ def build(soak=0, out=None, badid=False):
     return kit
 
 
-def resident_steps(soak):
-    """The step numbers (from 1) that must find the drive side resident (hwkit.s: the LOAD after a quiet one)."""
-    return [2] + [NFIX + i + 1 for i in range(1, soak, 2)]
+def soak_steps(soak, dirs=False):
+    """(kind, SA) of the SOAK steps, as hwkit.s runs them."""
+    return [(9 if dirs and i % 2 else 7, 1 - i % 2) for i in range(soak)]
+
+
+def resident_steps(soak, dirs=False):
+    """The step numbers (from 1) that must find the drive side resident (hwkit.s: the LOAD after a quiet one).
+    dirs: those are DIR steps, which the ROM serves; the hook's flag is not judged there."""
+    return [2] + ([] if dirs else [NFIX + i + 1 for i in range(1, soak, 2)])
 
 
 def bcd(b):
@@ -145,9 +152,9 @@ def parse(block, soak=None, runid=None):
     got = block[12] | block[13] << 8
     if (runid is not None and got != runid) or (soak is not None and block[10] != soak):
         return dict(no, error="the results at $1000 are an older run's: this kit never got that far")
-    video, soak = block[7], block[10]
+    video, soak, dirs = block[7], block[10], bool(block[14])
     hz = 985248 if video == 1 else 1022727
-    r = {"runid": got, "complete": block[4] == 0x0D, "video": "PAL" if video == 1 else "NTSC", "soak": soak,
+    r = {"runid": got, "complete": block[4] == 0x0D, "video": "PAL" if video == 1 else "NTSC", "soak": soak, "dirs": dirs,
          "install": INSTALL.get(block[8], "code %d" % block[8]), "install_kernal_error": block[9],
          "failed_steps": block[6], "steps": []}
     for i in range(block[5]):
@@ -161,14 +168,14 @@ def parse(block, soak=None, runid=None):
              "rescued": c[13], "errch": c[14:16].decode("latin1").strip("\0"),
              "errch2": c[16:18].decode("latin1").strip("\0"), "bad_at": "$%04x" % (c[18] | c[19] << 8),
              "cycles": cyc, "seconds": round(cyc / hz, 3), "at_s": tod, "kind": c[0], "resident": c[30]}
-        if s["done"] and c[0] != 5 and cyc:
+        if s["done"] and c[0] not in (5, 9) and cyc:
             s["bytes_per_s"] = int(FLEN / (cyc / hz))
         r["steps"].append(s)
-    want = FIXED + [(7, 1 - i % 2) for i in range(soak)]
+    want = FIXED + soak_steps(soak, dirs)
     got = [(s["kind"], s["sa"]) for s in r["steps"]]
     r["passed"] = (r["complete"] and block[8] == 0 and block[11] == ord("P") and got == want
                    and all(s["done"] and not s["failed"] for s in r["steps"])
-                   and [s["n"] for s in r["steps"] if s["resident"]] == resident_steps(soak))
+                   and [s["n"] for s in r["steps"] if s["resident"] and s["kind"] != 9] == resident_steps(soak, dirs))
     return r
 
 
@@ -374,20 +381,20 @@ def run(u, kit, wait, log, writer=None, sleep=time.sleep, clock=time.time):
     return code if restored else 2, res
 
 
-def fake_block(soak, failed=(), runid=0):
+def fake_block(soak, failed=(), runid=0, dirs=False):
     """A finished run's bytes for --dry-run (the layout is proven against the real program by the VICE test,
     experiments/gcr/test_hwkit.py, which parses the C64's own records)."""
-    steps = FIXED + [(7, 1 - i % 2) for i in range(soak)]
+    steps = FIXED + soak_steps(soak, dirs)
     b = bytearray(RESN)
     b[:12] = b"HWK1" + bytes([0x0D, len(steps), len(failed), 1, 0, 0, soak, ord("F" if failed else "P")])
-    b[12:14] = runid.to_bytes(2, "little")
+    b[12:15] = runid.to_bytes(2, "little") + bytes([dirs])
     for i, (k, sa) in enumerate(steps):
         c = bytearray(32)
         c[0:4] = bytes([k, sa, 2, 8 if i + 1 in failed else 0])
-        c[9] = 10 if i + 1 in failed else {3: 0xEE, 5: 6}.get(k, 0)
+        c[9] = 10 if i + 1 in failed else {3: 0xEE, 5: 6, 9: 1}.get(k, 0)
         c[14:16] = b"62" if k == 5 else b"00"
         c[10] = 177
-        c[30] = int(i + 1 in resident_steps(soak))
+        c[30] = int(i + 1 in resident_steps(soak, dirs))
         c[20:24] = (9_100_000).to_bytes(4, "little")
         c[25] = (i % 6) << 4
         b[32 + 32 * i:64 + 32 * i] = c
@@ -401,7 +408,7 @@ def fake_server(kit, failed=()):
 
     def on_readmem(a, n):
         if a == RES:
-            f.poke(RES, fake_block(kit["soak"], failed, kit["runid"]))
+            f.poke(RES, fake_block(kit["soak"], failed, kit["runid"], kit["dirs"]))
     f.on_readmem = on_readmem
     return f.start()
 
@@ -410,6 +417,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("action", choices=("build", "run", "read"))
     ap.add_argument("--soak", type=int, default=0, help="extra LOADs after the fixed steps (0-%d)" % MAXSOAK)
+    ap.add_argument("--dirs", action="store_true", help='each SA 0 soak step is LOAD"$" after a quiet hook LOAD')
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "loadkit"))
     ap.add_argument("--wait", type=int, help="seconds before the one read (default margin + per-step x steps)")
     ap.add_argument("--per-step", type=int, default=45)
@@ -428,7 +436,7 @@ def main(argv=None):
             lock = os.path.join(ROOT, "tools", "with-lock")
             os.execv(lock, [lock, "-r", "ultimate", "--", sys.executable, os.path.abspath(__file__)]
                      + (argv if argv is not None else sys.argv[1:]))
-    kit = build(a.soak, a.out) if a.action != "read" else None
+    kit = build(a.soak, a.out, dirs=a.dirs) if a.action != "read" else None
     os.makedirs(a.out, exist_ok=True)
     if a.action == "build":
         print(json.dumps({"d64": os.path.relpath(kit["paths"]["d64"], ROOT), "sha256": kit["sha256"],
