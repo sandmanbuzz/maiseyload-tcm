@@ -26,6 +26,13 @@ Gating runs made on the original commits. Each holds for the rewritten commits, 
 - The hardware directory soak on the test-kit commit (originally 4c7c13d), now 26aec80, to check the
   handover on a real JiffyDOS 1541 before release. That commit changes only the test kit
   (experiments/gcr/hwkit.s, its test and tools/hw/loadkit.py) plus the docs above: the hook it builds is the
-  hook commit's. Result pending when this note was written.
+  hook commit's. That commit is a local test-tools commit and is not in the published history. Result,
+  added after the tag: 108 of 108 steps passed on a JiffyDOS KERNAL with a JiffyDOS 1541 (Memorex disk),
+  including 50 of 50 directory LOADs straight after a LOAD through the hook, each ending in drive status 00.
 - The docs-only commits on top (originally ce25d12 and 6323a36), now 8ea4d9e and 6bc15d4, were accepted on
   the hook commit's gates, since they change no build input.
+
+After the tag, the v1.0 release disk itself was copied to a physical JiffyDOS 1541 and verified sector by
+sector, then checked with the JiffyDOS KERNAL and with the stock KERNAL: the directory, LOAD"*",8,1 and RUN
+(the banner, with the hook installed) and the README reader. Every row passed. The logs of both runs are in
+the v1.0 release's evidence archive.
