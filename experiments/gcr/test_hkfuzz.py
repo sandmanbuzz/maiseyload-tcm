@@ -1,0 +1,65 @@
+"""Hostile-timing fuzz of the installed hook: test_hkhammer's reload loop, on a machine drawn from a seed.
+
+BREADBIN_FUZZ_SEED=seed[:reloads] (default 1:12) picks, reproducibly:
+  the C64 model (PAL c64/c64c/c64old, NTSC ntsc/newntsc/oldntsc; not drean, which the hook declines),
+  the CIA model, the drive's speed (-drive8rpm, 292.5 to 307.5 rpm) and its wobble (frequency, amplitude),
+and before every reload: sprites (any of the 8 on, expanded or not, anywhere on the raster) and YSCROLL
+(0 to 7, which moves every bad line). The stage's install runs on the same machine with the C64 as reset
+leaves it (its wire contract says no sprites). The JiffyDOS mixes come from run.sh (BREADBIN_CI_JIFFY,
+BREADBIN_CI_JIFFY_PARTS); tools/ci/hkfuzz.py draws those from the seed too and runs many seeds at once.
+Fails as the hammer does: the first reload that is not fast (rst 0, every block) and byte-exact.
+  BREADBIN_FUZZ_SEED=7 tools/ci/run.sh test-only T="experiments.gcr.test_hkfuzz.Fuzz" """
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_hkhammer import Pal  # noqa: E402
+from test_hkboot import RAM  # noqa: E402
+
+_S = os.environ.get("BREADBIN_FUZZ_SEED", "1:12").split(":")
+SEED, RELOADS = int(_S[0]), int(_S[1]) if len(_S) > 1 else 12
+PAL, NTSC = 985248.0, 1022727.0
+MODELS = (("c64", PAL), ("c64c", PAL), ("c64old", PAL), ("ntsc", NTSC), ("newntsc", NTSC), ("oldntsc", NTSC))
+
+
+def machine(seed):
+    r = random.Random(seed)
+    model, hz = r.choice(MODELS)
+    rpm = r.randint(29250, 30750)
+    args = ("-model", model, "-ciamodel", str(r.randint(0, 1)), "-drive8rpm", str(rpm))
+    if r.random() < 0.75:           # else VICE's default wobble
+        args += ("-drive8wobblefrequency", str(r.randint(0, 20000)), "-drive8wobbleamplitude", str(r.randint(0, 1000)))
+    return args, hz
+
+
+ARGS, HZ = machine(SEED)
+
+
+class Fuzz(Pal):
+    EXTRA = RAM + ARGS
+    HZ = HZ
+    N = RELOADS
+
+    def before_reload(self, m, i):
+        r = random.Random(SEED * 1000 + i)
+        on = r.choice((0x00, 0xff, r.randint(0, 255)))
+        xs = [r.randint(0, 0x1ff) for _ in range(8)]
+        regs = [b for k in range(8) for b in (xs[k] & 0xff, r.randint(0, 255))]
+        regs.append(sum(1 << k for k in range(8) if xs[k] > 0xff))
+        ys = r.randint(0, 7)
+        m.cmd("bank cpu")
+        m.cmd("> d000 " + " ".join("%02x" % b for b in regs))
+        m.cmd("> d011 %02x" % (0x18 | ys))
+        m.cmd("> d015 %02x" % on)
+        m.cmd("> d017 %02x" % r.randint(0, 255))
+        m.cmd("> d01d %02x" % r.randint(0, 255))
+        print("hkfuzz seed %d reload %d: sprites %02x yscroll %d" % (SEED, i, on, ys), file=sys.stderr)
+
+
+print("hkfuzz seed %d: %d reloads, vice %s, jiffy %s" % (SEED, RELOADS, " ".join(ARGS),
+                                                       os.environ.get("BREADBIN_VICE_ARGS", "") or "none"), file=sys.stderr)
+
+if __name__ == "__main__":
+    unittest.main()
