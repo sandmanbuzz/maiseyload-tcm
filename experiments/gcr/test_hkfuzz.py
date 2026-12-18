@@ -20,6 +20,7 @@ from test_hkboot import RAM  # noqa: E402
 
 _S = os.environ.get("BREADBIN_FUZZ_SEED", "1:12").split(":")
 SEED, RELOADS = int(_S[0]), int(_S[1]) if len(_S) > 1 else 12
+MASK = int(_S[2], 16) if len(_S) > 2 else 0xff   # seed:reloads:mask, $D015 ANDed with mask (a control run)
 PAL, NTSC = 985248.0, 1022727.0
 MODELS = (("c64", PAL), ("c64c", PAL), ("c64old", PAL), ("ntsc", NTSC), ("newntsc", NTSC), ("oldntsc", NTSC))
 
@@ -49,6 +50,7 @@ class Fuzz(Pal):
         regs = [b for k in range(8) for b in (xs[k] & 0xff, r.randint(0, 255))]
         regs.append(sum(1 << k for k in range(8) if xs[k] > 0xff))
         ys = r.randint(0, 7)
+        on &= MASK
         m.cmd("bank cpu")
         m.cmd("> d000 " + " ".join("%02x" % b for b in regs))
         m.cmd("> d011 %02x" % (0x18 | ys))
