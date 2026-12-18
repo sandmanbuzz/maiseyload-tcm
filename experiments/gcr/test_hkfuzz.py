@@ -44,6 +44,20 @@ class Fuzz(Pal):
     HZ = HZ
     N = RELOADS
 
+    def step(self, m, secs, what):
+        """test_hkboot's step, and on a timeout the registers, the stack page and $C000 (who called the bus code)."""
+        try:
+            return m.go(secs)
+        except TimeoutError:
+            try:
+                print("hkfuzz diag (%s): c64 %s" % (what, " ".join(m.cmd("r").split()[-14:])), file=sys.stderr)
+                m.cmd("bank cpu")
+                print("hkfuzz diag stack: %s" % m.mem(0x0100, 256).hex(), file=sys.stderr)
+                print("hkfuzz diag 0330: %s" % m.mem(0x0330, 4).hex(), file=sys.stderr)
+            except Exception as e:     # diagnostics only
+                print("hkfuzz diag failed: %r" % e, file=sys.stderr)
+            self.fail("timed out: " + what)
+
     def before_reload(self, m, i):
         r = random.Random(SEED * 1000 + i)
         on = r.choice((0x00, 0xff, r.randint(0, 255)))
