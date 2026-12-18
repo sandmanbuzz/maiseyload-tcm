@@ -7,6 +7,12 @@ idle whenever a probe runs and nobody's run waits more than one probe. No DMA, n
 
     tools/hw/restsoak.py soak DIR/calls.jsonl --hours 4 --every 30
     tools/hw/restsoak.py summary DIR/calls.jsonl
+    tools/hw/restsoak.py loaded DIR/loaded.jsonl --every 2 --rounds 3 -- CMD...
+
+`loaded` holds the ultimate lock for the whole run, runs CMD --rounds times (the load: a read-only
+hardware job such as `preflight.py check`, which takes no lock of its own under ours) and probes
+/v1/version every --every seconds alongside it from a thread. The call log gets CMD's own REST calls
+too; each round's exit code is a {"round": ...} line. Still no DMA from the probes.
 
 Each probe is one line of the call log (BREADBIN_ULTIMATE_CALLLOG, see tools/ultimate.py): time, ms,
 status, or the error and what a follow-up /v1/version said. `soak` ends with the summary, one JSON line:
@@ -42,10 +48,14 @@ def summary(path):
     ok = sorted(r["ms"] for r in probes if r.get("status") == 200)
     bad = [r for r in probes if r.get("status") != 200]
     skipped = sum(1 for r in recs if r.get("skipped"))
+    other = [r for r in recs if "path" in r and r["path"] != "/v1/version"]
+    rounds = [r["rc"] for r in recs if "round" in r]
     q = lambda p: ok[min(len(ok) - 1, int(p * len(ok)))] if ok else None
     return {"probes": len(probes), "answered": len(ok), "failed": len(bad), "skipped": skipped,
             "ms_p50": q(0.5), "ms_p99": q(0.99), "ms_max": ok[-1] if ok else None,
             "slow_over_1s": sum(1 for m in ok if m > 1000), "failures": bad[:20],
+            "other_calls": len(other), "other_failed": [r for r in other if r.get("status") != 200][:20],
+            "rounds_rc": rounds,
             "first": recs[0]["t"] if recs else None, "last": recs[-1]["t"] if recs else None}
 
 
@@ -68,12 +78,42 @@ def soak(a):
     return 0
 
 
+def loaded(a, cmd):
+    import threading
+    if " ultimate=" not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
+        lock = os.path.join(ROOT, "tools", "with-lock")
+        os.execv(lock, [lock, "-r", "ultimate", "--", sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+    os.environ["BREADBIN_ULTIMATE_CALLLOG"] = os.path.abspath(a.log)
+    stop = threading.Event()
+
+    def probes():
+        while not stop.wait(a.every):
+            probe()
+    th = threading.Thread(target=probes, daemon=True)
+    th.start()
+    stamp = lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        for r in range(a.rounds):
+            rc = subprocess.call(cmd)
+            with open(a.log, "a") as f:
+                f.write(json.dumps({"t": stamp(), "round": r, "rc": rc}) + "\n")
+    finally:
+        stop.set()
+        th.join(10)
+    print(json.dumps(summary(a.log)))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=("soak", "summary", "probe"))
+    argv = sys.argv[1:] if argv is None else argv
+    cmd = argv[argv.index("--") + 1:] if "--" in argv else []
+    argv = argv[:argv.index("--")] if "--" in argv else argv
+    ap.add_argument("what", choices=("soak", "summary", "probe", "loaded"))
     ap.add_argument("log", nargs="?")
     ap.add_argument("--hours", type=float, default=4)
     ap.add_argument("--every", type=float, default=30)
+    ap.add_argument("--rounds", type=int, default=1)
     a = ap.parse_intermixed_args(argv)
     if a.what == "probe":
         return probe()
@@ -82,6 +122,10 @@ def main(argv=None):
     if a.what == "summary":
         print(json.dumps(summary(a.log)))
         return 0
+    if a.what == "loaded":
+        if not cmd:
+            ap.error("loaded needs -- CMD")
+        return loaded(a, cmd)
     return soak(a)
 
 

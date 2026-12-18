@@ -19,7 +19,8 @@ class RestSoak(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.log = os.path.join(self.tmp, "calls.jsonl")
-        self.env = {k: os.environ.get(k) for k in ("BREADBIN_LOCKDIR", "BREADBIN_ULTIMATE", "BREADBIN_LOCK_HELD")}
+        self.env = {k: os.environ.get(k) for k in ("BREADBIN_LOCKDIR", "BREADBIN_ULTIMATE", "BREADBIN_LOCK_HELD",
+                                                "BREADBIN_ULTIMATE_CALLLOG")}
         os.environ["BREADBIN_LOCKDIR"] = os.path.join(self.tmp, "locks")
         os.environ.pop("BREADBIN_LOCK_HELD", None)
 
@@ -63,6 +64,16 @@ class RestSoak(unittest.TestCase):
         s = restsoak.summary(self.log)
         self.assertEqual((s["probes"], s["failed"]), (1, 1), s)
         self.assertIn("probe", s["failures"][0])
+
+    def test_loaded_probes_alongside_the_job(self):
+        with fake_ultimate.FakeUltimate() as f:
+            os.environ["BREADBIN_ULTIMATE"] = "%s:%d" % (f.host, f.port)
+            os.environ["BREADBIN_LOCK_HELD"] = " ultimate=x"
+            job = [sys.executable, "-c", "import time, sys; time.sleep(1); sys.exit(3)"]
+            self.assertEqual(restsoak.main(["loaded", self.log, "--every", "0.2", "--rounds", "2", "--"] + job), 0)
+        s = restsoak.summary(self.log)
+        self.assertGreaterEqual(s["probes"], 5, s)
+        self.assertEqual((s["failed"], s["rounds_rc"]), (0, [3, 3]), s)
 
 
 if __name__ == "__main__":
