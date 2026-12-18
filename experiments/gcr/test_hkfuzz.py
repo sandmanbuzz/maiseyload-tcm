@@ -21,6 +21,7 @@ from test_hkboot import RAM  # noqa: E402
 _S = os.environ.get("BREADBIN_FUZZ_SEED", "1:12").split(":")
 SEED, RELOADS = int(_S[0]), int(_S[1]) if len(_S) > 1 else 12
 MASK = int(_S[2], 16) if len(_S) > 2 else 0xff   # seed:reloads:mask, $D015 ANDed with mask (a control run)
+PLAIN = len(_S) > 3 and _S[3] == "plain"        # seed:reloads:mask:plain, ILOAD back to the ROM's before each reload
 PAL, NTSC = 985248.0, 1022727.0
 MODELS = (("c64", PAL), ("c64c", PAL), ("c64old", PAL), ("ntsc", NTSC), ("newntsc", NTSC), ("oldntsc", NTSC))
 
@@ -57,7 +58,13 @@ class Fuzz(Pal):
         m.cmd("> d015 %02x" % on)
         m.cmd("> d017 %02x" % r.randint(0, 255))
         m.cmd("> d01d %02x" % r.randint(0, 255))
-        print("hkfuzz seed %d reload %d: sprites %02x yscroll %d" % (SEED, i, on, ys), file=sys.stderr)
+        if PLAIN:                   # the control: the KERNAL's own LOAD (its RESTOR table's ILOAD, $FD4C)
+            m.cmd("bank rom")
+            v = m.mem(0xfd4c, 2)
+            m.cmd("bank cpu")
+            m.cmd("> 0330 %02x %02x" % (v[0], v[1]))
+            print("hkfuzz plain: ILOAD $%02x%02x" % (v[1], v[0]), file=sys.stderr)
+        print("hkfuzz seed %d reload %d: sprites %02x yscroll %d%s" % (SEED, i, on, ys, " plain" if PLAIN else ""), file=sys.stderr)
 
 
 print("hkfuzz seed %d: %d reloads, vice %s, jiffy %s" % (SEED, RELOADS, " ".join(ARGS),
