@@ -42,7 +42,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--first", type=int, default=1)
     ap.add_argument("--count", type=int, default=24)
-    ap.add_argument("--jobs", type=int, default=12)
+    ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--reloads", type=int, default=12)
     ap.add_argument("--jiffy", default="")
     ap.add_argument("--out", required=True)
