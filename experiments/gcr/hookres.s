@@ -147,11 +147,7 @@ hm9z:   ldx #$7f                ; ours from here: the screen off too for the LOA
         sta hd11
 .ifdef SCRON                    ; the screen-on build (no BST: the ATN-paced send, which bad lines only slow)
         bit hmd                 ; but a SAVE blanked still: sv.s's send has no raster guard (5b17dd3); a LOAD's
-        bmi hm9b                ; sprites back on
-        lda hd15
-        sta $d015
-        jmp hm9s
-hm9b:
+        bpl hm9s                ; sprites stay off until srv5 is in a session (hb4)
 .endif
         and #$6f
         sta $d011
@@ -272,7 +268,12 @@ hb3:    jsr pss
         .byte $2c               ; (BIT $02A9)
 hb2:    lda #2                  ; no "up" from boot.s
         jmp fback
-hb4:    ldx #0
+hb4:
+.ifdef SCRON                    ; the sprites back on for the screen-on LOAD's transfer: sprite DMA broke the
+        lda hd15                ; boot stream (pboot, rst 2) and the I0 (hkfuzz --on, 2026-12-19), not the
+        sta $d015               ; ATN-paced receive
+.endif
+        ldx #0
         jsr snap                ; tb: srv5 in a session
         jmp rmain
 .endif
