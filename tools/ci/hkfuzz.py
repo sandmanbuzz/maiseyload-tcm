@@ -21,7 +21,7 @@ MIXES = ("stock", "both", "kernel", "drive")
 
 def one(seed, a):
     mix = random.Random(seed ^ 0x5eed).choice(MIXES) if a.jiffy else "stock"
-    env = dict(os.environ, BREADBIN_FUZZ_SEED="%d:%d" % (seed, a.reloads))
+    env = dict(os.environ, BREADBIN_FUZZ_SEED="%d:%d" % (seed, a.reloads) + (":ff:on" if a.on else ""))
     env.pop("BREADBIN_CI_JIFFY", None)
     if mix != "stock":
         env.update(BREADBIN_CI_JIFFY=a.jiffy, BREADBIN_CI_JIFFY_PARTS=mix)
@@ -45,6 +45,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--reloads", type=int, default=12)
     ap.add_argument("--jiffy", default="")
+    ap.add_argument("--on", action="store_true", help="fuzz the screen-on hook build")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     a.jiffy = os.path.expanduser(a.jiffy)

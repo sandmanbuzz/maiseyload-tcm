@@ -22,6 +22,7 @@ _S = os.environ.get("BREADBIN_FUZZ_SEED", "1:12").split(":")
 SEED, RELOADS = int(_S[0]), int(_S[1]) if len(_S) > 1 else 12
 MASK = int(_S[2], 16) if len(_S) > 2 else 0xff   # seed:reloads:mask, $D015 ANDed with mask (a control run)
 PLAIN = len(_S) > 3 and _S[3] == "plain"        # seed:reloads:mask:plain, ILOAD back to the ROM's before each reload
+ON = len(_S) > 3 and _S[3] == "on"              # seed:reloads:mask:on, the screen-on hook build in place of the release one
 PAL, NTSC = 985248.0, 1022727.0
 OLDK = ("c64old", "oldntsc")   # VICE gives these KERNAL r1 (tools/setup-vice-roms.sh installs only r3)
 MODELS = (("c64", PAL), ("c64c", PAL), ("c64old", PAL), ("ntsc", NTSC), ("newntsc", NTSC), ("oldntsc", NTSC))
@@ -47,6 +48,13 @@ class Fuzz(Pal):
     EXTRA = RAM + ARGS
     HZ = HZ
     N = RELOADS
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        if ON:
+            cls.hook = cls.reldisk.hook_build(scron=True)
+            print("hkfuzz on: the screen-on hook, %d bytes" % len(cls.hook["prg"]), file=sys.stderr)
 
     def step(self, m, secs, what):
         """test_hkboot's step, and on a timeout the registers, the stack page and $C000 (who called the bus code)."""
