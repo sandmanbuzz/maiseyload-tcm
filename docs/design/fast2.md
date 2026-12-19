@@ -1646,3 +1646,70 @@ the bus probe, where the test wants 12; the ROM loads either way), which fails t
 class a cell has no OS image here. The whole gate (139 classes) ran on dd5bed2 with stock ROMs: 100 pass, 34
 without the image, the 3 known lab reds, and 2 monitor timeouts under a loaded host that passed in the run
 above. `make test-host`: 63 OK. Not run: hardware.
+
+## The directory's count is a bound (2026-12-18, backlog 2)
+
+**The defect.** Lane C's review fix made the chain's length equal the directory's count ("no grow mode"): `facc`
+took an end block only at index N − 1 and a linked block only below it, and `walk` failed a chain that ended
+anywhere else. A count that is not the chain's length (a "0 blocks" entry, dir art, an edited directory) left the
+walk standing in front of the one block the guard refused. Six commands later the LOAD fell back (rst 4) and the
+ROM loaded the whole file: 22 s more for 30 blocks, 43 s for 60 (VICE, PAL, stock ROMs, `test_hkcount` on
+38f5b10).
+
+**The rule now.** The count bounds the prediction. The file's length is the chain's.
+- *An end block* (link track 0) goes to the stash at any predicted index, and the walk ends where the chain
+  does. One stash: the anchor's end (the block the chain names) takes it and keeps it; of the others the highest
+  index does, which is N − 1 when the count is right, as before.
+- *A linked block* goes straight to its place below N − 1, as before: the count says the file goes on. At
+  N − 1 or past it only the anchor is taken: the chain names it, and its own link says the file goes on, so
+  its 254 bytes are inside the file.
+- *A count too short:* when the walk passes the count, N becomes one more than the walk has. `plan` then asks
+  the anchor alone, and the file comes in chain order, one block a command. Nothing unproven is stored.
+- *Past the resident part:* a whole block is stored only where it fits below `LIMIT` (`fa8`: k + 1 < `jmx`); the
+  last block stays in the stash until `rok` has checked the end, as before.
+- *Without BST* (the screen-on build, LD) a rescued block has no sector id, and the count was what told a
+  mislabelled one's chain from the file's. So there the count must still hold once a rescued block has been
+  placed (`nres`, which now stops at 255); an end and the anchor are never rescued ones. With a rescued block
+  and a wrong count the LOAD is the ROM's (rst 8), as in v1.0.
+
+**What it costs** (VICE, 288cfa1, each file against itself on a disk with every count right, srv5 resident):
+
+| count | stock layout (interleave 10) | interleave 6 |
+|---|---|---|
+| too long by 1, 5, 30 | 0.00 to 0.34 s | 0.00 to 0.40 s |
+| 12 blocks counted 177, on a shared track | 1.19 s | 0.67 s |
+| one short (30 blocks) | 0.29 s | 0.23 s |
+| 0 for 30 blocks | 1.60 s | 0.06 s |
+| 40 for 60 blocks | 2.06 s | 1.13 s |
+| one block counted 0 or 5 | 0 | 0 |
+
+The screen-on build: 0.0 to 0.5 s for a count too long (1.42 s for the 177), 0.28 s for one short, 1.20 s for
+0 of 30, 1.63 s for 40 of 60. A grown block costs what chain order costs: the next
+block is an interleave further on, so about two blocks a revolution at interleave 10 (0.05 to 0.1 s a block
+more than the fast path), and almost nothing at interleave 6. The ROM's LOAD takes 0.73 s a block.
+
+**Limits, said plainly.**
+- *A count too long still lets predicted blocks land between the file's end and the count's place for its last
+  block* (up to 2,290 bytes in the test: other files' blocks on a shared track). v1.0 did the same and then fell
+  back; it is the limit "Chain loader" records. Nothing is written past the count's extent, below the file, or at
+  `LIMIT` and above. Stopping it needs a buffer for a track or chain order for every file.
+- *A count past what fits below `$D000`* (from `$0801`: 203 or more, and every count of 256 or more) is the
+  ROM's at once (rst 7), as before: a real file that long is the ROM's, and reading 200 blocks to find out
+  which it is would cost that file 7 s.
+- *Chain order is the floor for a count too short.* Faster needs the links of a track before its bytes are
+  stored: a first command that only checks each block and keeps its link, a second that stores. That is two
+  passes a track against chain order's 21 × interleave / 21 revolutions, a gain at interleave 10 and none at 6,
+  for about 75 bytes. Not built.
+- *On hardware the screen-on build rescues blocks,* so there a wrong count will often still be the ROM's.
+
+**Bytes.** `ld.s` +32 (BST) and +63 (the screen-on build), taken from the pad in front of `qstub`: 78 to 46 and
+75 to 12. The hook PRG is 10,809 bytes and the screen-on one 10,739, as before; `qstub` and everything after it
+stay where they were, and `h4.s` is in front of the change. LD grows 63 bytes (29 blocks, as before). Between
+blocks the host's time changes by a few cycles with BST; in the screen-on build `fb2`'s branch no longer crosses
+a page, so each block is decoded 254 cycles sooner (24 cycles a byte, as the BST build always was).
+
+**Tests.** `experiments/gcr/test_hkcount.py`: `Count`, `CountNtsc`, `CountK6` (interleave 6), `CountOn` (the
+screen-on build) and `CountOnRescue` (the rescue fault on a track of a file counted one short: rst 8, the ROM's,
+exact; the same file with a right count fast with 9 rescued blocks). Host: `test_chain.ChainUnit` with the
+model (`chainload.py`) changed the same way: every count from 0 to 40 over, every interleave tried, and a
+mislabelled or rescued block with a wrong count. Not run: hardware.
