@@ -78,6 +78,7 @@ class Fuzz(Pal):
         regs.append(sum(1 << k for k in range(8) if xs[k] > 0xff))
         ys = r.randint(0, 7)
         on &= MASK
+        self.vic = (on, 0x18 | ys)
         m.cmd("bank cpu")
         m.cmd("> d000 " + " ".join("%02x" % b for b in regs))
         m.cmd("> d011 %02x" % (0x18 | ys))
@@ -91,6 +92,12 @@ class Fuzz(Pal):
             m.cmd("> 0330 %02x %02x" % (v[0], v[1]))
             print("hkfuzz plain: ILOAD $%02x%02x" % (v[1], v[0]), file=sys.stderr)
         print("hkfuzz seed %d reload %d: sprites %02x yscroll %d%s" % (SEED, i, on, ys, " plain" if PLAIN else ""), file=sys.stderr)
+
+    def after_reload(self, m, i):
+        """The hook (hout) puts $D015 and $D011 back: sprites it switched off for the LOAD stay off otherwise."""
+        got = (m.mem(0xd015, 1)[0], m.mem(0xd011, 1)[0] & 0x7f)   # $D011 bit 7 reads the raster's bit 8
+        if got != self.vic:
+            return "VIC not restored: d015 %02x d011 %02x, wanted %02x %02x" % (got + self.vic)
 
 
 print("hkfuzz seed %d: %d reloads, vice %s, jiffy %s" % (SEED, RELOADS, " ".join(ARGS),
