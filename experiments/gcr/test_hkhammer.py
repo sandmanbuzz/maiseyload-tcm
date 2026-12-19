@@ -39,6 +39,11 @@ class Drean(HkBoot):
             off = [j for j in range(len(got)) if got[j] != prg[2 + j]]
             print("hkhammer %s reload %d: rst %d nacc %d bad %d sw %d" % (type(self).__name__, i, rst, nacc, len(off), m.sw()),
                   file=sys.stderr)
+            why = self.after_reload(m, i)
+            if why:
+                print("hkhammer %s reload %d: %s" % (type(self).__name__, i, why), file=sys.stderr)
+                bad.append((i, rst, nacc, why))
+                break
             if off:
                 blocks = sorted({(j + 2) // 254 for j in off})
                 print("hkhammer bad blocks %s first %s" % (blocks[:30], ["%04x:%02x^%02x" % (0x801 + j, got[j], got[j] ^ prg[2 + j])
@@ -59,6 +64,9 @@ class Drean(HkBoot):
 
     def before_reload(self, m, i):
         """What the C64 looks like before reload i (test_hkfuzz sets sprites and the scroll)."""
+
+    def after_reload(self, m, i):
+        """What reload i left wrong besides the bytes, or None (test_hkfuzz: the sprites and the scroll back); bank cpu."""
 
 
 class Pal(Drean):
