@@ -23,6 +23,7 @@ SEED, RELOADS = int(_S[0]), int(_S[1]) if len(_S) > 1 else 12
 MASK = int(_S[2], 16) if len(_S) > 2 else 0xff   # seed:reloads:mask, $D015 ANDed with mask (a control run)
 PLAIN = len(_S) > 3 and _S[3] == "plain"        # seed:reloads:mask:plain, ILOAD back to the ROM's before each reload
 PAL, NTSC = 985248.0, 1022727.0
+OLDK = ("c64old", "oldntsc")   # VICE gives these KERNAL r1 (tools/setup-vice-roms.sh installs only r3)
 MODELS = (("c64", PAL), ("c64c", PAL), ("c64old", PAL), ("ntsc", NTSC), ("newntsc", NTSC), ("oldntsc", NTSC))
 
 
@@ -31,6 +32,9 @@ def machine(seed):
     model, hz = r.choice(MODELS)
     rpm = r.randint(29250, 30750)
     args = ("-model", model, "-ciamodel", str(r.randint(0, 1)), "-drive8rpm", str(rpm))
+    if model in OLDK and "-kernal" not in os.environ.get("BREADBIN_VICE_ARGS", "") \
+            and not os.path.exists("/usr/share/vice/C64/kernal-901227-01.bin"):
+        args += ("-kernal", "kernal-901227-03.bin")   # the old models want KERNAL r1, not installed: VICE would exit
     if r.random() < 0.75:           # else VICE's default wobble
         args += ("-drive8wobblefrequency", str(r.randint(0, 20000)), "-drive8wobbleamplitude", str(r.randint(0, 1000)))
     return args, hz
