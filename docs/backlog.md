@@ -21,3 +21,21 @@ Front of the queue, in order. The owner set the order on 2026-12-17.
    mitigation is for the hook to answer FILE NOT FOUND itself when its directory read is conclusive. The
    cost is contract drift: the drive's error channel would show 00 rather than 62, and the hook's name
    matching would have to equal the DOS's exactly. Not for the release.
+6. **Sprites during LOAD (lab/hk-sprites, 411a06c).** A fuzz under VICE (2026-12-18, `tools/ci/hkfuzz.py`)
+   found that every hook failure needs sprites on during the LOAD. Sprite DMA garbles the hook's bus
+   probes on a JiffyDOS KERNAL plus JiffyDOS drive. The hook then declines, and the ROM LOAD it hands to
+   corrupts bytes or hangs. A ROM LOAD with no hook fails more often. The stage contract excludes sprites,
+   so this goes beyond the v1.0 claim. The fix turns sprites off from the first probe and puts them back
+   on every way out: +6 B release, +15 B screen-on. Evidence: every Hook class, stock and JiffyDOS, OK;
+   fuzz 69/69 on the seeds that failed before, and 53/53 valid fresh seeds. Known limits, owner's call
+   whether to close them:
+   - The screen-on build turns sprites back on before its KERNAL session setup (I0, M-W/M-E, QUIT), so
+     its bus calls still see sprite DMA. Keeping them off until the transfer would flash the sprites
+     off for about half a second.
+   - A decline after "ours", and the rst 12 decline, hand the ROM LOAD the caller's sprites, and that
+     LOAD fails on its own with sprites on. Keeping them off across the ROM LOAD would need a restore in
+     the stub.
+   - A caller IRQ that rewrites `$D015` (a multiplexer) turns sprites back on during the probes. The
+     restore also puts back the value saved at entry over whatever that IRQ set; `hout` did this before.
+     The fuzz only poked `$D015` from the monitor.
+   Not run: hardware; the c64old and oldntsc VICE models (the harness lacks their KERNAL ROMs).
