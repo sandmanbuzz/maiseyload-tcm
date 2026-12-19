@@ -82,7 +82,8 @@ track and sector, block count and XOR), from `release/stage.s` in the tree; `--h
 ## The screen-on build
 
 Design A of `fast2.md`, "A screen-on build": the non-RES hook (the ATN-paced send, which bad lines only
-slow) with the screen and sprites left as they are during a LOAD (`SCRON`). In VICE the file phase is
+slow) with the screen left on during a LOAD (`SCRON`); sprites go off for the setup and come back for the
+transfer (`hb4`, backlog item 6). In VICE the file phase is
 7.38 s (about 6,090 B/s) against 6.55 s blanked (`HookOn`). Those figures are from a TEST+BENCH build
 (BENCH drops the SAVE code, so the layout differs). The product -ON PRG itself is checked for the fast path
 in `tests/test_release_vice.py` (`rst` 0 and every block taken on a reload), not timed. Not run: the -ON

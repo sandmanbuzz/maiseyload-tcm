@@ -29,13 +29,21 @@ Front of the queue, in order. The owner set the order on 2026-12-17.
    on every way out: +6 B release, +15 B screen-on. Evidence: every Hook class, stock and JiffyDOS, OK;
    fuzz 69/69 on the seeds that failed before, and 53/53 valid fresh seeds. Known limits, owner's call
    whether to close them:
-   - The screen-on build turns sprites back on before its KERNAL session setup (I0, M-W/M-E, QUIT), so
-     its bus calls still see sprite DMA. Keeping them off until the transfer would flash the sprites
-     off for about half a second.
+   - Screen-on build (b4b046d, 2026-12-19): a LOAD now keeps sprites off until srv5 is in a session
+     (`hb4`), so they blink off through the setup (probes, I0, M-W/M-E, the boot stream), about half a
+     second (estimated, not measured). Before that, sprites came back for the setup, and `hkfuzz --on`
+     with random sprites failed 23 of 24 JiffyDOS seeds with rst 2 (no "up" from the boot stream; a
+     mask-00 control on the same seed passed). With the change: 24/24, HookOn and HookSaveOn* OK stock
+     and JiffyDOS, test_hkboot OK. Sprites are back on for the transfer itself (24/24 says the ATN-paced
+     receive tolerates them). The H81 build never reaches `hb4`: its sprites stay off to `hout`, untested.
+   - The fuzz checks `$D015` and `$D011` after each reload (9886718; it kills a mutant without the
+     `hout` restore). It only exercises successful LOADs: in the screen-on build `hb4` hides a lost
+     `hout` restore, so the rescue paths (rst 1-3) are not covered for the sprites. The SAVE classes
+     check the screen and sprites after a SAVE.
    - A decline after "ours", and the rst 12 decline, hand the ROM LOAD the caller's sprites, and that
      LOAD fails on its own with sprites on. Keeping them off across the ROM LOAD would need a restore in
      the stub.
    - A caller IRQ that rewrites `$D015` (a multiplexer) turns sprites back on during the probes. The
      restore also puts back the value saved at entry over whatever that IRQ set; `hout` did this before.
      The fuzz only poked `$D015` from the monitor.
-   Not run: hardware; the c64old and oldntsc VICE models (the harness lacks their KERNAL ROMs).
+   The old VICE models run since 01bc90d (KERNAL r3 pinned): 12/12. Not run: hardware.
