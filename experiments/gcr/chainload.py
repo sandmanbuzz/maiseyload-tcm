@@ -70,6 +70,7 @@ class ChainLoad:
         self.J, self.end, self.endlen, self.cmds, self.log = 0, None, 0, 0, []
         self.stash = None
         self.nres = 0                      # rescued blocks placed: after one, the count must hold (walk)
+        self.T0 = t0                       # the file's first track (walk: a grown chain's loop)
         self.track(t0, s0)
 
     def track(self, t, s):
@@ -117,7 +118,7 @@ class ChainLoad:
                 return "rescue-link"
         if last and j and self.stash:   # one stash: the anchor's end takes it and keeps it; of the others the
             h = self.stash[0]           # highest index does (N - 1, as ever, when the count is right)
-            if self.OWN[h] == self.A or (s != self.A and i < h):
+            if self.OWN[h] == self.A or (s != self.A and i <= h):
                 return "stash"
             self.OWN[h], self.stash = FF, None
         if j == 0:
@@ -154,6 +155,8 @@ class ChainLoad:
                 if self.nres:
                     raise Fail("the chain is longer than the directory's %d blocks" % self.N)
                 self.N = self.J + 1     # grown: the anchor alone is asked and taken (plan, take)
+                if lt != self.T and lt == self.T0:
+                    raise Fail("a grown chain back on its first track %d: a loop" % lt)
             if lt != self.T:
                 if not 1 <= lt <= 35 or ls >= gcr.sectors(lt):
                     raise Fail("link %d/%d" % (lt, ls))

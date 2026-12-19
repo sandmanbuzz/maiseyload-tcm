@@ -324,6 +324,27 @@ class ChainUnit(unittest.TestCase):
         self.assertGreater(rfail, 30, "rescued blocks placed and a wrong count: failures")
         print("chain: %d of %d wrong-count loads with a mislabelled block fell back" % (fails, runs), file=sys.stderr)
 
+    def test_loop_back_to_the_first_track_fails_soon(self):
+        """A 40-block file on three tracks whose last block links back to its first block, or to another
+        block of its first track: with the count right, 0 or short the load fails within one pass of the chain
+        (the directory's count no longer ends a loop; a grown chain back on its first track does), not after
+        the 200 blocks that fit in memory. A loop that never comes back to the first track is only bounded
+        by memory (fast2.md)."""
+        d, _ = lab_disk(10)
+        ch, _ = d64lay.chain_of(d.img, b"SMALL")
+        tracks = len({t for t, _ in ch})
+        self.assertGreater(tracks, 1)
+        for back in (0, 3):
+            self.assertEqual(ch[back][0], ch[0][0])
+            img = bytearray(d.img)
+            o = d64lay.offset(*ch[-1])
+            img[o:o + 2] = bytes(ch[back])
+            for n in (0, 5, len(ch) - 1, len(ch)):
+                L = cl.ChainLoad(ch[0][0], ch[0][1], n)
+                with self.assertRaises(cl.Fail):
+                    L.load(cl.FakeDrive(img).get)
+                self.assertLessEqual(L.cmds, len(ch) + tracks + 2, "back to block %d, count %d: %d commands" % (back, n, L.cmds))
+
     def test_loop_fails(self):
         d, _ = lab_disk(10)
         ch, _ = d64lay.chain_of(d.img, b"SMALL")

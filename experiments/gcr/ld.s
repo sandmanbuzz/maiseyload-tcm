@@ -485,7 +485,7 @@ wkl:    lda jj
         sec
         sbc jb
         cmp nsc
-        bcs wkc                 ; more blocks on the track than sectors (to wkf)
+        bcs wkf                 ; more blocks on the track than sectors
         tax
         lda own,x
         cmp an
@@ -511,7 +511,7 @@ wkl:    lda jj
         cmp nn                  ; (but after a rescued block the count must hold: it alone tells a
         beq wke                 ; mislabelled one's chain from ours)
         ldx nres
-        bne wkn                 ; (to wkf)
+        bne wkf
 wke:
 .endif
         sta eb
@@ -520,21 +520,30 @@ wke:
         lda #2
         clc
         rts
+wkm:    lda #0                  ; (wkm and wkf here: in a branch's reach of all of walk)
+        clc
+        rts
+wkf:    sec
+        rts
 wk0:    ldx jj                  ; (A lkt)
         cpx nn
         bcc wk1
 .ifndef BST
         ldy nres                ; (as at the end)
-wkn:    bne wkf
+        bne wkf
 .endif
         stx nn                  ; longer than the directory's count: N grows with the walk, one past it, so
         inc nn                  ; plan asks the anchor alone and facc takes only that
+        cmp trk
+        beq wk2
+        cmp ftk                 ; and a grown chain that comes back to the file's first track is a loop (the
+        beq wkf                 ; count no longer ends one): broken, not 200 blocks of it first
 wk1:    cmp trk
         beq wk2
         cmp #1                  ; another track
         bcc wkf
         cmp #36
-wkc:    bcs wkf
+        bcs wkf
         jsr nsec
         cpx lks
         bcc wkf
@@ -544,11 +553,6 @@ wkc:    bcs wkf
         jsr newtrk
         lda #1
         clc
-        rts
-wkm:    lda #0
-        clc
-        rts
-wkf:    sec
         rts
 wk2:    ldx lks                 ; the same track: no loop, on the track
         cpx nsc
@@ -1990,9 +1994,9 @@ l1:     .res 21
         .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
 .ifndef H81
 .ifdef BST                      ; free: hdir's and rd1's 18/0 code gone (-74; -71 without BST's longer xck),
-        .res 46                 ; fb0's and r4's +8, c6fa70f's -12, the count as a bound only +32 (+63 without
+        .res 36                 ; fb0's and r4's +8, c6fa70f's -12, the count as a bound only +42 (+73 without
 .else                           ; BST: nres's checks, fa3a): qstub where 86b1f17 had it (hookcold.s), in both
-        .res 12                 ; builds
+        .res 2                  ; builds
 .endif
 .endif
 .endif

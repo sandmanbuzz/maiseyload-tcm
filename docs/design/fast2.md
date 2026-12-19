@@ -1665,6 +1665,9 @@ ROM loaded the whole file: 22 s more for 30 blocks, 43 s for 60 (VICE, PAL, stoc
   its 254 bytes are inside the file.
 - *A count too short:* when the walk passes the count, N becomes one more than the walk has. `plan` then asks
   the anchor alone, and the file comes in chain order, one block a command. Nothing unproven is stored.
+- *A loop:* the count used to end a chain that links back into itself. Now a grown chain that comes back to the
+  file's first track from another one is a broken chain (rst 8) at once: one pass of the chain, not the 200
+  blocks that fit in memory. A loop on one track was caught before and still is (`wk2`).
 - *Past the resident part:* a whole block is stored only where it fits below `LIMIT` (`fa8`: k + 1 < `jmx`); the
   last block stays in the stash until `rok` has checked the end, as before.
 - *Without BST* (the screen-on build, LD) a rescued block has no sector id, and the count was what told a
@@ -1689,6 +1692,10 @@ block is an interleave further on, so about two blocks a revolution at interleav
 more than the fast path), and almost nothing at interleave 6. The ROM's LOAD takes 0.73 s a block.
 
 **Limits, said plainly.**
+- *A loop that never comes back to the file's first track* (the last block linked into a later track) runs
+  until a block no longer fits below `LIMIT`: up to about 200 commands, 20 s or more, before the ROM gets it.
+  The ROM's LOAD of such a chain never ends. A real file that comes back to its first track with a count too
+  short (a fragmented disk) is the ROM's too.
 - *A count too long still lets predicted blocks land between the file's end and the count's place for its last
   block* (up to 2,290 bytes in the test: other files' blocks on a shared track). v1.0 did the same and then fell
   back; it is the limit "Chain loader" records. Nothing is written past the count's extent, below the file, or at
@@ -1702,14 +1709,17 @@ more than the fast path), and almost nothing at interleave 6. The ROM's LOAD tak
   for about 75 bytes. Not built.
 - *On hardware the screen-on build rescues blocks,* so there a wrong count will often still be the ROM's.
 
-**Bytes.** `ld.s` +32 (BST) and +63 (the screen-on build), taken from the pad in front of `qstub`: 78 to 46 and
-75 to 12. The hook PRG is 10,809 bytes and the screen-on one 10,739, as before; `qstub` and everything after it
-stay where they were, and `h4.s` is in front of the change. LD grows 63 bytes (29 blocks, as before). Between
+**Bytes.** `ld.s` +42 (BST) and +73 (the screen-on build), taken from the pad in front of `qstub`: 78 to 36 and
+75 to 2. The hook PRG is 10,809 bytes and the screen-on one 10,739, as before; `qstub` and everything after it
+stay where they were, and `h4.s` is in front of the change. LD grows 73 bytes (29 blocks, as before). Between
 blocks the host's time changes by a few cycles with BST; in the screen-on build `fb2`'s branch no longer crosses
 a page, so each block is decoded 254 cycles sooner (24 cycles a byte, as the BST build always was).
 
 **Tests.** `experiments/gcr/test_hkcount.py`: `Count`, `CountNtsc`, `CountK6` (interleave 6), `CountOn` (the
 screen-on build) and `CountOnRescue` (the rescue fault on a track of a file counted one short: rst 8, the ROM's,
-exact; the same file with a right count fast with 9 rescued blocks). Host: `test_chain.ChainUnit` with the
+exact; the same file with a right count fast with rescued blocks). Each LOAD also checks the RAM under I/O and,
+against the right count's LOAD, zero page; `test_cycle` loads a looped file (rst 8 within one pass); the files
+at `$A000` sit on the edge of what fits (49 blocks: a count of 49 and 50, a chain grown to 49 and to 50).
+The stack page is not compared: with BST it is the block buffer. Host: `test_chain.ChainUnit` with the
 model (`chainload.py`) changed the same way: every count from 0 to 40 over, every interleave tried, and a
 mislabelled or rescued block with a wrong count. Not run: hardware.
