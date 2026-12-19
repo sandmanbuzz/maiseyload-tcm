@@ -4200,6 +4200,29 @@ class HookOn(Hook):
     def image(self, tag, prg, **kw):
         return Hook.image(self, tag, prg, scron=True, **kw)
 
+    def test_sprites(self):
+        """The screen on and every sprite on: the fast path, a rescue after hb4 (BADID: reason 10, QUIT, the
+        ROM's LOAD) and one before it (the stream's JSR fs5 left out: no "up", reason 2, or no session, 3); each puts $D015 back (step). The build turns
+        sprites off from the probes to hb4 (srv5 in a session), so hb4 hides a lost restore in hout on the first
+        two: only the no-session rescue proves hout's (a mutant without it fails there alone)."""
+        for tag, kw, want in (("sprites", {}, 0), ("sprites badid", {"badid": True}, 10),
+                              ("sprites nosession", {"nostart": True}, (2, 3))):
+            v, r, prg = self.start(tag.replace(" ", ""), **kw)
+            L = r["labels"]
+            try:
+                self.poke(v, L["dspr"], b"\xff")
+                self.poke(v, L["rst"], b"\xee")
+                rec = self.step(v, L, secs=900)
+                print("hook %s: %s" % (tag, rec), file=sys.stderr)
+                self.assertIn(rec["rst"], want if isinstance(want, tuple) else (want,), tag + ": reason %d" % rec["rst"])
+                if not isinstance(want, tuple):   # before hb4: the ROM LOAD meets a drive left in boot.s; the VIC is step's
+                    self.check_dtb(v, prg, rec, tag)
+                if not kw:
+                    print("hook %s: sprites off for %.3f s (the LOAD's start to hb4)" % (tag, rec["t"][1] / self.hz()),
+                          file=sys.stderr)
+            finally:
+                v.close()
+
 
 class HookSaveOn(HookSave):
     """The screen-on build's SAVE (SCRON): blanked still, as the RES build's (sv.s's send lost its raster guard
