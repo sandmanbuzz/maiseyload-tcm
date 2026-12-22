@@ -33,8 +33,15 @@
 # the limit. A nested with-lock -R that passes straight through gets a group of its own and
 # escalates to KILL after 5 s, before the outer 10 s, so it is not orphaned in between.
 # with-lock uses fds 7 to 9: a caller's are not passed to the command. Without -R nothing is
-# killed, as before; a hardware run without -R gets a notice. Holding a lock prints one "starting" line on stderr, with the
-# time and the command, so a log shows when the hold began.
+# killed, as before; a hardware run without -R gets a notice. Holding a lock prints one "now starting" line on stderr,
+# with the time and the command, so a log shows when the hold began.
+# Release has teeth on the ultimate lock, and on any run with -R: when the command returns, every process that still
+# has the lock file open (an orphan inherits it, setsid or not) and carries this hold's BREADBIN_LOCK_TOKEN, other
+# than with-lock and the flock(1) chain above it, gets TERM, then KILL 2 s later, and fuser(1) is asked again: "released" when none of
+# the hold's processes holds it, else the pids left and exit 70 (the line keeps the command's own status). A nested hold appends
+# its token, so an orphan below a nested with-lock is still this hold's. Without -R, HUP, INT or TERM still sweep (once the
+# foreground command has ended). A child that closed the descriptor is not seen. A shared vice slot without -R keeps the old rule: an
+# orphaned VICE still holds its slot.
 
 lockf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.lock"; else echo "$dir/$res.$1.lock"; fi; }
 holdf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.holder"; else echo "$dir/$res.$1.holder"; fi; }
@@ -42,8 +49,21 @@ holdf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.holder"; else echo "$dir/$res.
 # Run the command while the lock is held: see -R above. The trap only forwards a signal to
 # the group; the loop then waits for timeout(1) itself, so the status is the command's.
 run_cmd() {
-    echo "with-lock: holding '$res' from $(date -u +%FT%TZ)${runlim:+, run limit ${runlim}s}: $*" >&2
-    if [ -z "$runlim" ]; then "$@"; return; fi
+    # every process of this hold carries the token, so the sweep never touches another session's with-lock
+    # (a waiter opens the slot files too); a child that clears its environment (env -i, a container) is not seen.
+    # A nested hold appends its own, so an outer sweep still sees what runs below it.
+    mytok="$res.$$.$(date +%s%N)"
+    BREADBIN_LOCK_TOKEN="${BREADBIN_LOCK_TOKEN:+$BREADBIN_LOCK_TOKEN,}$mytok"; export BREADBIN_LOCK_TOKEN
+    echo "with-lock: now starting under '$res' (held from $(date -u +%FT%TZ)${runlim:+, run limit ${runlim}s}): $*" >&2
+    if [ -z "$runlim" ]; then
+        [ "$res" = ultimate ] || { "$@"; return; }
+        # an interrupt still releases with teeth: dash runs the trap once the foreground command has ended, then
+        # the normal path sweeps (the signal's status unless the release failed); a signal during the sweep is ignored
+        sig=; trap 'sig=129' HUP; trap 'sig=130' INT; trap 'sig=143' TERM
+        "$@"; rc=$?
+        trap '' HUP INT TERM
+        sweep || return 70; return ${sig:-$rc}
+    fi
     # dash gives an asynchronous command /dev/null for stdin unless it comes through another fd
     { command exec 7<&0; } 2>/dev/null || exec 7</dev/null
     t0=$(date +%s)
@@ -53,7 +73,7 @@ run_cmd() {
     trap 'kill -TERM -$tp 2>/dev/null || kill -TERM $tp 2>/dev/null' HUP INT TERM
     wait $tp; rc=$?
     while kill -0 $tp 2>/dev/null; do wait $tp; rc=$?; done
-    trap - HUP INT TERM
+    trap '' HUP INT TERM      # nothing interrupts the release below
     # leftovers: TERM, then KILL for what ignores it, so none keeps the hold
     if kill -TERM -$tp 2>/dev/null; then
         k=0; while [ $k -lt 10 ] && kill -0 -$tp 2>/dev/null; do sleep 0.2; k=$((k + 1)); done
@@ -61,14 +81,49 @@ run_cmd() {
     fi
     case $rc in 124|137) [ $(( $(date +%s) - t0 )) -ge "$runlim" ] ;; *) false ;; esac &&
         echo "with-lock: run limit of ${runlim}s reached; the command's process group was killed" >&2
+    sweep || rc=70
     return $rc
+}
+
+# The lock files this hold owns: its slot, or every slot under -x.
+held_files() {
+    if [ -n "$got" ]; then lockf "$got"; return; fi
+    k=0; while [ $k -lt "$nx" ]; do lockf $k; k=$((k + 1)); done
+}
+# Pids of this hold (the token) that have a held lock file open, less ours: with-lock's ancestors (the flock chain) and its descendants (the
+# command has returned by now, so a live descendant is one of these helpers; an orphan was reparented away).
+# fuser(1) scans every process (once for all held files), so a sweep takes a second or two on a busy machine.
+ppid() { sed 's/.*) //' /proc/$1/stat 2>/dev/null | cut -d' ' -f2; }
+orphans() {
+    p=$$ anc=" "
+    while [ "${p:-0}" -gt 1 ]; do anc="$anc$p "; p=$(ppid $p); done
+    held_files | xargs -r -d '\n' fuser 2>/dev/null | tr -s ' ' '\n' | while read -r q; do
+        [ -n "$q" ] || continue
+        case $anc in *" $q "*) continue ;; esac
+        t=$(tr '\0' '\n' 2>/dev/null </proc/$q/environ | sed -n 's/^BREADBIN_LOCK_TOKEN=//p')
+        case ",$t," in *",$mytok,"*) ;; *) continue ;; esac
+        p=$q; while [ "${p:-0}" -gt 1 ] && [ "$p" != $$ ]; do p=$(ppid $p); done
+        [ -n "$p" ] && [ "$p" != $$ ] && echo "$q"     # an empty chain: q exited meanwhile, it holds nothing
+    done | sort -u
+}
+# Release with teeth: TERM, then KILL, then fuser again to confirm.
+sweep() {
+    rc0=${rc:-?}
+    left=$(orphans); [ -n "$left" ] || { echo "with-lock: released '$res' (fuser: none of this hold's left)" >&2; return 0; }
+    echo "with-lock: release: killing leftover holders of '$res': $(echo $left)" >&2
+    kill -TERM $left 2>/dev/null; k=0
+    while [ $k -lt 10 ] && [ -n "$(orphans)" ]; do sleep 0.2; k=$((k + 1)); done
+    left=$(orphans); [ -n "$left" ] && kill -KILL $left 2>/dev/null && sleep 0.2
+    left=$(orphans); [ -z "$left" ] && { echo "with-lock: released '$res' (fuser: none of this hold's left)" >&2; return 0; }
+    echo "with-lock: release FAILED: still holding '$res': $(echo $left) (the command exited $rc0)" >&2
+    return 1
 }
 
 # Inner half of an exclusive run (below): every slot and the gate are already held by the
 # flock processes that exec'd us, so only record the holders, run, and clean up. The
 # directory, resource and slot count come in the environment, not as a split-up list.
 if [ -n "${WITH_LOCK_INNER:-}" ]; then
-    dir=$WITH_LOCK_DIR res=$WITH_LOCK_RES nx=$WITH_LOCK_N runlim=$WITH_LOCK_RL
+    dir=$WITH_LOCK_DIR res=$WITH_LOCK_RES nx=$WITH_LOCK_N runlim=$WITH_LOCK_RL got=
     unset WITH_LOCK_INNER WITH_LOCK_DIR WITH_LOCK_RES WITH_LOCK_N WITH_LOCK_RL
     label="$(id -un)@$(hostname) pid $$ $(date -u +%FT%TZ) mode x${runlim:+ limit ${runlim}s} $*"
     k=0; while [ $k -lt "$nx" ]; do echo "$label" > "$(holdf $k)"; k=$((k + 1)); done
@@ -101,6 +156,8 @@ if [ "${emerg:-0}" = 1 ] && [ "${asked_x:-0}" != 1 ]; then
 fi
 case $wait in ''|*[!0-9]*) echo "with-lock: -t takes whole seconds, not '$wait'" >&2; exit 2 ;; esac
 case $runlim in '') ;; *[!0-9]*|0) echo "with-lock: -R takes whole seconds above 0, not '$runlim'" >&2; exit 2 ;; esac
+{ [ "$res" = ultimate ] || [ -n "$runlim" ]; } && ! command -v fuser >/dev/null &&
+    { echo "with-lock: a hold with teeth (ultimate, or -R) needs fuser(1) (psmisc)" >&2; exit 2; }
 [ "$res" = ultimate ] && [ -z "$runlim" ] && echo "with-lock: no run limit on a hardware run; -R SECONDS kills the whole run when it passes" >&2
 n=1
 [ "$res" = vice ] && n=${BREADBIN_VICE_SLOTS:-12}
