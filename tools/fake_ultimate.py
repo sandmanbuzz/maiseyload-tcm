@@ -10,6 +10,7 @@ Written from the documentation, so it shares that documentation's gaps.
 import json
 import re
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -64,6 +65,7 @@ class FakeUltimate:
         self.config_puts = []   # (category, item, value) of every PUT, in order
         self.on_readmem = None  # optional callback(address, length) for every readmem
         self.drive_enabled = {"a": True}   # /v1/drives entries; <name>:on and :off change them
+        self.stall = {}         # path -> seconds to sleep before answering (a stalled call)
         self._server = None
 
     # ---- lifecycle
@@ -120,6 +122,8 @@ class FakeUltimate:
         u = urllib.parse.urlsplit(h.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True).items()}
         self.requests.append((method, u.path))
+        if u.path in self.stall:
+            time.sleep(self.stall[u.path])
         if self.password is not None and h.headers.get("X-Password") != self.password:
             return self._reply(h, 403, b"{}")
         m = re.match(r"^/v1/([^/:]+)(?:/([^:]*))?(?::(\w+))?$", u.path)

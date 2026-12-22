@@ -180,23 +180,20 @@ class ChainUnit(unittest.TestCase):
         self.assertLessEqual(L.cmds, 2 * tracks + 2, L.log)
 
     def test_nothing_written_past_the_file(self):
-        """The directory's count right: not a byte written outside the file, on a shared track too. Wrong
-        either way: a failure (the DOS loads it); too short, nothing outside the file; too long (only a
-        damaged directory), nothing past the extent the count claims but its last block's place."""
-        for k in (3, 10):
+        """The directory's count right or wrong either way (it bounds the prediction; the chain's end is the
+        file's): the file exact. Right or too short, not a byte written outside the file, on a shared track
+        too; too long, nothing past the extent the count claims but its last block's place."""
+        for k in (3, 6, 10):
             d, data = lab_disk(k)
             for nm, _, _ in FILES:
                 ch, _ = d64lay.chain_of(d.img, nm.encode())
                 a = data[nm][0] | data[nm][1] << 8
                 e = a + len(data[nm]) - 2
-                for n in (len(ch) - 30, len(ch) - 1, len(ch), len(ch) + 1, len(ch) + 40):
+                for n in (0, 1, 2, len(ch) - 30, len(ch) - 1, len(ch), len(ch) + 1, len(ch) + 40):
                     mem = bytearray(b"\xee" * 65536)
-                    if n == len(ch):
-                        self.assertEqual(self.load(d.img, nm.encode(), mem=mem, n=n)[2:4], (a, e))
-                        self.assertEqual(bytes(mem[a:e]), data[nm][2:])
-                    else:
-                        with self.assertRaises(cl.Fail, msg="k %d %s n %d" % (k, nm, n)):
-                            self.load(d.img, nm.encode(), mem=mem, n=n)
+                    L = cl.ChainLoad(ch[0][0], ch[0][1], n, mem=mem)
+                    self.assertEqual(L.load(cl.FakeDrive(d.img).get), (a, e), "k %d %s n %d" % (k, nm, n))
+                    self.assertEqual(bytes(mem[a:e]), data[nm][2:], "k %d %s n %d" % (k, nm, n))
                     top = max(e, a - 2 + 254 * (n - 1))   # a count too long (a damaged directory): the
                     #                                       blocks predicted inside it, never its last
                     self.assertEqual(bytes(mem[top:]), b"\xee" * (65536 - top), "k %d %s n %d: past" % (k, nm, n))
@@ -271,6 +268,82 @@ class ChainUnit(unittest.TestCase):
                             bad.append((k, nm, t, s, dv, "outside"))
         self.assertEqual(bad, [])
         self.assertLess(fails, runs // 20, "the mislabel is re-asked, not a fallback, nearly always")
+
+    def test_mislabel_with_a_wrong_count(self):
+        """As test_mislabel_never_loads_a_wrong_byte, the directory's count wrong: exact or a failure (after
+        a rescued block is placed a wrong count is a failure, as it was), never a wrong byte in the file,
+        never one before it or past the count's extent."""
+        bad, runs, fails, rfail = [], 0, 0, 0
+        for k in (1, 3, 6, 10):
+            d, data = lab_disk(k)
+            for nm, _, _ in FILES:
+                ch, _ = d64lay.chain_of(d.img, nm.encode())
+                a = data[nm][0] | data[nm][1] << 8
+                e = a + len(data[nm]) - 2
+                for n in (0, len(ch) - 7, len(ch) - 1, len(ch) + 1, len(ch) + 9):
+                    top = max(e, a - 2 + 254 * (n - 1))
+                    fd = cl.FakeDrive(d.img)                # good blocks delivered rescued: one placed, and the
+                    fd.rescue = set(ch[1:])                 # wrong count is a failure, as it was
+                    mem = bytearray(b"\xee" * 65536)
+                    L = cl.ChainLoad(ch[0][0], ch[0][1], n, mem=mem)
+                    try:
+                        got = L.load(fd.get)
+                    except cl.Fail:
+                        rfail += 1
+                    else:
+                        self.assertEqual(L.nres, 0, "k %d %s n %d: a wrong count taken after a rescued block" % (k, nm, n))
+                        self.assertEqual((got, bytes(mem[a:e])), ((a, e), data[nm][2:]))
+                    self.assertEqual(mem[:a] + mem[top:], b"\xee" * (65536 - top + a), "k %d %s n %d: outside" % (k, nm, n))
+                    for t, s in sorted({(t, x) for t, _ in ch for x in range(gcr.sectors(t))}):
+                        fd = cl.FakeDrive(d.img)
+                        fd.mislabel[(t, s)] = (s + 1) % gcr.sectors(t)
+                        get0 = fd.get
+
+                        def get(tt, want, fd=fd, get0=get0):
+                            ok, out = get0(tt, want)
+                            for key in [x for x in fd.mislabel if x[0] == tt]:
+                                del fd.mislabel[key]
+                            return ok, out
+                        mem = bytearray(b"\xee" * 65536)
+                        L = cl.ChainLoad(ch[0][0], ch[0][1], n, mem=mem)
+                        runs += 1
+                        try:
+                            got = L.load(get)
+                        except cl.Fail:
+                            fails += 1
+                            ok = bytearray(b"\xee" * 65536)          # a failure: the file's own bytes or none
+                            ok[a:e] = data[nm][2:]
+                            if any(m not in (0xEE, o) for m, o in zip(mem[a:e], ok[a:e])):
+                                bad.append((k, nm, n, t, s, "a foreign byte in the file's place"))
+                        else:
+                            if got != (a, e) or bytes(mem[a:e]) != data[nm][2:]:
+                                bad.append((k, nm, n, t, s, "wrong bytes"))
+                        if mem[:a] != b"\xee" * a or mem[top:] != b"\xee" * (65536 - top):
+                            bad.append((k, nm, n, t, s, "outside"))
+        self.assertEqual(bad[:10], [])
+        self.assertGreater(rfail, 30, "rescued blocks placed and a wrong count: failures")
+        print("chain: %d of %d wrong-count loads with a mislabelled block fell back" % (fails, runs), file=sys.stderr)
+
+    def test_loop_back_to_the_first_track_fails_soon(self):
+        """A 40-block file on three tracks whose last block links back to its first block, or to another
+        block of its first track: with the count right, 0 or short the load fails within one pass of the chain
+        (the directory's count no longer ends a loop; a grown chain back on its first track does), not after
+        the 200 blocks that fit in memory. A loop that never comes back to the first track is only bounded
+        by memory (fast2.md)."""
+        d, _ = lab_disk(10)
+        ch, _ = d64lay.chain_of(d.img, b"SMALL")
+        tracks = len({t for t, _ in ch})
+        self.assertGreater(tracks, 1)
+        for back in (0, 3):
+            self.assertEqual(ch[back][0], ch[0][0])
+            img = bytearray(d.img)
+            o = d64lay.offset(*ch[-1])
+            img[o:o + 2] = bytes(ch[back])
+            for n in (0, 5, len(ch) - 1, len(ch)):
+                L = cl.ChainLoad(ch[0][0], ch[0][1], n)
+                with self.assertRaises(cl.Fail):
+                    L.load(cl.FakeDrive(img).get)
+                self.assertLessEqual(L.cmds, len(ch) + tracks + 2, "back to block %d, count %d: %d commands" % (back, n, L.cmds))
 
     def test_loop_fails(self):
         d, _ = lab_disk(10)

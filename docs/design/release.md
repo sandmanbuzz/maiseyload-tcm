@@ -189,6 +189,32 @@ during the transfer, interrupts off for about 6 s (the jiffy clock stops).
 - Any hooked ILOAD (a cartridge, a wedge) is handed over as faster, not measured.
 - The README memory line may need `$C000-$C0F1`. The release owner's text.
 
+**A stronger check than the XOR (design note, 2026-12-18; not built).** The stage's XOR over the hook's 10,922
+bytes is blind to more than one disk in 256. It passes any damage that flips each bit position an even number
+of times (the same bit wrong in every byte of an even-length stream, always), and any bytes or blocks in the
+wrong order. A pair of running sums fits where the XOR is:
+- *The loop:* `clc`, `adc ck`, `adc #0`, `sta ck`, `adc ck2`, `adc #0`, `sta ck2` in place of `eor ck`, `sta ck`:
+  Fletcher's two sums with the carry brought back round (mod 255, so no bit is weaker than another; a plain
+  mod-256 pair is half blind to bit 7 as the XOR is). 13 bytes for 4, 18 cycles for 6.
+- *The end:* `lda ck`, `and ck2`, `eor #$ff`, `ora fl`. `reldisk.py` sets two bytes of the hook's last block
+  past its end (113 are free; the stage reads all 254) so that both sums come to `$FF`: with the carry brought
+  round a sum never returns to 0, and `$FF` is reachable from every state (300 of 300 random files). `CK`
+  leaves `stagecfg.inc`. A compare against two constants instead is 4 bytes more and does not fit.
+- *Cost:* 13 bytes, the receiver 242 to 255, which is all its copy loop carries; the stage stays 3 blocks (104
+  bytes free in the last). One more zero page byte (`$FA`, with `$FB-$FE` and `$02`). 12 cycles a byte,
+  0.13 s in the transfer's 6 s. The bytes are handshaken one by one and `rb`'s timed part is not touched, so
+  PAL and NTSC are as they are.
+- *Gain:* other data on the same chain passes once in 65,025, not once in 256. On 20,000 damaged 64-byte
+  streams (the same bit in an even number of bytes, two bytes swapped, a bit pair stuck, random data) the XOR
+  missed 11,210 and the sums 65, all of them swaps (a swap passes when the distance times the difference is a
+  multiple of 255). A `$00` for a `$FF` is the sums' own blind spot.
+- *Not chosen:* an add and an XOR together cost more (the byte is needed twice: 11 bytes, 18 cycles) and both
+  ignore order. A rotated XOR (3 bytes) sees order but is still 8 bits. A CRC-16 needs a table or 160 cycles a
+  byte.
+- *Why it is a note:* it changes the boot stage and the disk's bytes, so it needs the stage's hardware gate
+  (PAL and NTSC, both drives) and a new tag. The hook's own per-block XOR (`ckw`, one byte a block from the
+  drive) is another matter: that byte is srv5's, and widening it changes the drive side and the wire.
+
 **Hostile review** (2026-12-16, on 04de3f4; fixed in the commit after it):
 
 1. Blocker: the wire is unproven on hardware, and an 8-bit XOR is its only guard against a systematic timing
