@@ -17,6 +17,7 @@ until it is are marked UNVERIFIED.
 Errors: a non-200 status, an unparseable reply, or a non-empty "errors" list in
 the JSON reply raises UltimateError.
 """
+import fcntl
 import http.client
 import json
 import os
@@ -27,6 +28,32 @@ MAX_EVENTS = 64        # keyboard/joystick events per request
 MAX_BODY = 4096        # bytes of JSON per input request
 MAX_PUT_WRITE = 128    # bytes writemem accepts on the PUT (hex in the URL) form
 
+
+
+def require_lock(res="ultimate"):
+    """Refuse (SystemExit) unless this process runs under a live tools/with-lock hold of res. The environment alone
+    is not enough (anyone can set BREADBIN_LOCK_HELD, and a with-lock still queued has not exec'd its command):
+    the lock file must also be locked, and open in this process or one of its ancestors."""
+    if " %s=" % res not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
+        raise SystemExit("refused: not under tools/with-lock -r %s" % res)
+    path = os.path.realpath(os.path.join(os.environ.get("BREADBIN_LOCKDIR", "/tmp/breadbin-locks"), res + ".lock"))
+    try:
+        with open(path, "rb") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # got it: nobody holds the lock
+        raise SystemExit("refused: the %s lock is not held (%s)" % (res, path))
+    except BlockingIOError:
+        pass
+    except FileNotFoundError:
+        raise SystemExit("refused: no %s lock file (%s)" % (res, path))
+    pid = os.getpid()
+    while pid > 1:
+        try:
+            if any(os.path.realpath("/proc/%d/fd/%s" % (pid, fd)) == path for fd in os.listdir("/proc/%d/fd" % pid)):
+                return
+            pid = int(open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError):
+            break
+    raise SystemExit("refused: the %s lock is held, but not by this process or its ancestors" % res)
 
 
 def load_local_env():
