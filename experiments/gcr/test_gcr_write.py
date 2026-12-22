@@ -2458,9 +2458,10 @@ class Ld(unittest.TestCase):
 
 
 class LdZones(Ld):
-    """X of 176 blocks from track 24 out: zones 2, 1 and 0 (tracks 24 to 34). One short of the triage's 177,
-    which now ends inside LD itself ($b700) and is refused (reason 7)."""
-    BLOCKS = 176
+    """X of 175 blocks from track 24 out: zones 2, 1 and 0 (tracks 24 to 33), ending at $b53d. The bench build's
+    resident starts at $b600 since the block count (c6bb4a1, 73 bytes more), so 176 blocks ($b63b) are refused
+    there (reason 7, past LIMIT); the product build's is still $b700."""
+    BLOCKS = 175
     RESERVE = tuple(range(1, 18)) + tuple(range(19, 24))
     test_fallback = None
     test_no_session = None
