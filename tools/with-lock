@@ -37,8 +37,10 @@
 # with the time and the command, so a log shows when the hold began.
 # Release has teeth on the ultimate lock, and on any run with -R: when the command returns, every process that still
 # has the lock file open (an orphan inherits it, setsid or not) and carries this hold's BREADBIN_LOCK_TOKEN, other
-# than with-lock and the flock(1) chain above it, gets TERM, then KILL 2 s later, and fuser(1) is asked again: "released" when nothing holds it, else the pids left
-# and exit 70. A child that closed the descriptor is not seen. A shared vice slot without -R keeps the old rule: an
+# than with-lock and the flock(1) chain above it, gets TERM, then KILL 2 s later, and fuser(1) is asked again: "released" when none of
+# the hold's processes holds it, else the pids left and exit 70 (the line keeps the command's own status). A nested hold appends
+# its token, so an orphan below a nested with-lock is still this hold's. Without -R, HUP, INT or TERM still sweep (once the
+# foreground command has ended). A child that closed the descriptor is not seen. A shared vice slot without -R keeps the old rule: an
 # orphaned VICE still holds its slot.
 
 lockf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.lock"; else echo "$dir/$res.$1.lock"; fi; }
@@ -48,10 +50,20 @@ holdf() { if [ "$1" -eq 0 ]; then echo "$dir/$res.holder"; else echo "$dir/$res.
 # the group; the loop then waits for timeout(1) itself, so the status is the command's.
 run_cmd() {
     # every process of this hold carries the token, so the sweep never touches another session's with-lock
-    # (a waiter opens the slot files too); a child that clears its environment (env -i, a container) is not seen
-    BREADBIN_LOCK_TOKEN="$res.$$.$(date +%s%N)"; export BREADBIN_LOCK_TOKEN
+    # (a waiter opens the slot files too); a child that clears its environment (env -i, a container) is not seen.
+    # A nested hold appends its own, so an outer sweep still sees what runs below it.
+    mytok="$res.$$.$(date +%s%N)"
+    BREADBIN_LOCK_TOKEN="${BREADBIN_LOCK_TOKEN:+$BREADBIN_LOCK_TOKEN,}$mytok"; export BREADBIN_LOCK_TOKEN
     echo "with-lock: now starting under '$res' (held from $(date -u +%FT%TZ)${runlim:+, run limit ${runlim}s}): $*" >&2
-    if [ -z "$runlim" ]; then "$@"; rc=$?; [ "$res" = ultimate ] && { sweep || rc=70; }; return $rc; fi
+    if [ -z "$runlim" ]; then
+        [ "$res" = ultimate ] || { "$@"; return; }
+        # an interrupt still releases with teeth: dash runs the trap once the foreground command has ended, then
+        # the normal path sweeps (the signal's status unless the release failed); a signal during the sweep is ignored
+        sig=; trap 'sig=129' HUP; trap 'sig=130' INT; trap 'sig=143' TERM
+        "$@"; rc=$?
+        trap '' HUP INT TERM
+        sweep || return 70; return ${sig:-$rc}
+    fi
     # dash gives an asynchronous command /dev/null for stdin unless it comes through another fd
     { command exec 7<&0; } 2>/dev/null || exec 7</dev/null
     t0=$(date +%s)
@@ -61,7 +73,7 @@ run_cmd() {
     trap 'kill -TERM -$tp 2>/dev/null || kill -TERM $tp 2>/dev/null' HUP INT TERM
     wait $tp; rc=$?
     while kill -0 $tp 2>/dev/null; do wait $tp; rc=$?; done
-    trap - HUP INT TERM
+    trap '' HUP INT TERM      # nothing interrupts the release below
     # leftovers: TERM, then KILL for what ignores it, so none keeps the hold
     if kill -TERM -$tp 2>/dev/null; then
         k=0; while [ $k -lt 10 ] && kill -0 -$tp 2>/dev/null; do sleep 0.2; k=$((k + 1)); done
@@ -88,20 +100,22 @@ orphans() {
     held_files | xargs -r -d '\n' fuser 2>/dev/null | tr -s ' ' '\n' | while read -r q; do
         [ -n "$q" ] || continue
         case $anc in *" $q "*) continue ;; esac
-        tr '\0' '\n' 2>/dev/null </proc/$q/environ | grep -qxF "BREADBIN_LOCK_TOKEN=$BREADBIN_LOCK_TOKEN" || continue
+        t=$(tr '\0' '\n' 2>/dev/null </proc/$q/environ | sed -n 's/^BREADBIN_LOCK_TOKEN=//p')
+        case ",$t," in *",$mytok,"*) ;; *) continue ;; esac
         p=$q; while [ "${p:-0}" -gt 1 ] && [ "$p" != $$ ]; do p=$(ppid $p); done
         [ -n "$p" ] && [ "$p" != $$ ] && echo "$q"     # an empty chain: q exited meanwhile, it holds nothing
     done | sort -u
 }
 # Release with teeth: TERM, then KILL, then fuser again to confirm.
 sweep() {
-    left=$(orphans); [ -n "$left" ] || { echo "with-lock: released '$res' (fuser: no holder left)" >&2; return 0; }
+    rc0=${rc:-?}
+    left=$(orphans); [ -n "$left" ] || { echo "with-lock: released '$res' (fuser: none of this hold's left)" >&2; return 0; }
     echo "with-lock: release: killing leftover holders of '$res': $(echo $left)" >&2
     kill -TERM $left 2>/dev/null; k=0
     while [ $k -lt 10 ] && [ -n "$(orphans)" ]; do sleep 0.2; k=$((k + 1)); done
     left=$(orphans); [ -n "$left" ] && kill -KILL $left 2>/dev/null && sleep 0.2
-    left=$(orphans); [ -z "$left" ] && { echo "with-lock: released '$res' (fuser: no holder left)" >&2; return 0; }
-    echo "with-lock: release FAILED: still holding '$res': $(echo $left)" >&2
+    left=$(orphans); [ -z "$left" ] && { echo "with-lock: released '$res' (fuser: none of this hold's left)" >&2; return 0; }
+    echo "with-lock: release FAILED: still holding '$res': $(echo $left) (the command exited $rc0)" >&2
     return 1
 }
 

@@ -33,7 +33,8 @@ MAX_PUT_WRITE = 128    # bytes writemem accepts on the PUT (hex in the URL) form
 def require_lock(res="ultimate"):
     """Refuse (SystemExit) unless this process runs under a live tools/with-lock hold of res. The environment alone
     is not enough (anyone can set BREADBIN_LOCK_HELD, and a with-lock still queued has not exec'd its command):
-    the lock file must also be locked, and open in this process or one of its ancestors."""
+    the lock file must also be locked, and open in this process or one of its ancestors. Hardware runs on the host:
+    inside a container (its own pid namespace, no lock dir) the ancestor walk cannot see the hold, so this refuses."""
     if " %s=" % res not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
         raise SystemExit("refused: not under tools/with-lock -r %s" % res)
     path = os.path.realpath(os.path.join(os.environ.get("BREADBIN_LOCKDIR", "/tmp/breadbin-locks"), res + ".lock"))

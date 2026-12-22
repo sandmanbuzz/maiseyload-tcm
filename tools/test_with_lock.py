@@ -217,8 +217,60 @@ class WithLock(unittest.TestCase):
         self.assertFalse(self.alive(pf))
         self.assertFalse(self.alive(sf))
         self.assertIn("killing leftover holders of 'ultimate'", r.stderr)
-        self.assertIn("released 'ultimate' (fuser: no holder left)", r.stderr)
+        self.assertIn("released 'ultimate' (fuser: none of this hold's left)", r.stderr)
         self.assertEqual(self.run_lock("-r", "ultimate", "-t", "1", "--", "true").returncode, 0)
+
+    def test_ultimate_release_sees_orphans_below_a_nested_hold(self):
+        # the hater's case: a vice slot (or -x) inside an ultimate hold gets a token of its own; it must extend ours
+        env = dict(self.env, BREADBIN_VICE_SLOTS="2")
+        sf = os.path.join(self.dir.name, "sid")
+        r = self.run_lock("-r", "ultimate", "--", LOCK, "--", "sh", "-c",
+                          f"setsid sh -c 'trap \"\" TERM; echo $$ >{sf}; exec sleep 30' >/dev/null 2>&1 </dev/null &"
+                          f" while [ ! -s {sf} ]; do sleep 0.05; done", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.alive(sf))
+        self.assertIn("killing leftover holders of 'ultimate'", r.stderr)
+        self.assertEqual(self.run_lock("-r", "ultimate", "-t", "2", "--", "true", env=env).returncode, 0)
+
+    def test_ultimate_release_sees_orphans_below_a_nested_exclusive_hold(self):
+        sf = os.path.join(self.dir.name, "sid")
+        r = self.run_lock("-r", "ultimate", "--", LOCK, "-x", "--emergency", "--", "sh", "-c",
+                          f"setsid sh -c 'trap \"\" TERM; echo $$ >{sf}; exec sleep 30' >/dev/null 2>&1 </dev/null &"
+                          f" while [ ! -s {sf} ]; do sleep 0.05; done")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.alive(sf))
+
+    def test_ctrl_c_without_a_run_limit_still_releases_with_teeth(self):
+        sf = os.path.join(self.dir.name, "sid")
+        p = subprocess.Popen([LOCK, "-r", "ultimate", "--", "sh", "-c",
+                              f"setsid sh -c 'trap \"\" TERM; echo $$ >{sf}; exec sleep 30' >/dev/null 2>&1 </dev/null &"
+                              " exec sleep 30"], env=self.env, stderr=subprocess.PIPE, text=True,
+                             start_new_session=True)
+        self.assertTrue(self.alive(sf))
+        os.killpg(p.pid, 2)
+        err = p.communicate(timeout=20)[1]
+        # the top of the chain is flock(1), which dies of the INT itself; the sweep is with-lock's, below it
+        self.assertIn(p.returncode, (130, -2), err)
+        self.assertFalse(self.alive(sf))
+        self.assertIn("killing leftover holders of 'ultimate'", err)
+        self.assertEqual(self.run_lock("-r", "ultimate", "-t", "2", "--", "true").returncode, 0)
+
+    def test_a_signal_during_the_release_does_not_stop_it(self):
+        sf, ef = (os.path.join(self.dir.name, n) for n in ("sid", "err"))
+        with open(ef, "w") as err:
+            p = subprocess.Popen([LOCK, "-r", "ultimate", "--", "sh", "-c",
+                                  f"setsid sh -c 'trap \"\" TERM; echo $$ >{sf}; exec sleep 30' >/dev/null 2>&1 </dev/null &"
+                                  f" while [ ! -s {sf} ]; do sleep 0.05; done"], env=self.env, stderr=err,
+                                 start_new_session=True)
+            for _ in range(200):
+                if "killing leftover" in open(ef).read():
+                    break
+                time.sleep(0.02)
+            os.killpg(p.pid, 15)      # mid-sweep: the orphan ignores TERM, so KILL is still to come
+            p.wait(timeout=20)
+        time.sleep(3)                 # the inner with-lock outlives the flock chain above it
+        self.assertFalse(self.alive(sf), open(ef).read())
+        self.assertEqual(self.run_lock("-r", "ultimate", "-t", "5", "--", "true").returncode, 0)
 
     def test_release_spares_a_process_of_another_hold(self):
         # another session's with-lock opens the slot files while it queues (a VICE waiter tries each slot
@@ -241,7 +293,7 @@ class WithLock(unittest.TestCase):
         r = self.run_lock("-x", "--emergency", "-R", "30", "--", *cmd, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(self.alive(pf))
-        self.assertIn("released 'vice' (fuser: no holder left)", r.stderr)
+        self.assertIn("released 'vice' (fuser: none of this hold's left)", r.stderr)
 
     def test_a_signal_to_with_lock_kills_the_tree(self):
         # a plain slot: the pid is with-lock's own shell
