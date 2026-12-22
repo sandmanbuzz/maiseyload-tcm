@@ -15,18 +15,55 @@ until it is are marked UNVERIFIED.
     u.reset()
 
 Errors: a non-200 status, an unparseable reply, or a non-empty "errors" list in
-the JSON reply raises UltimateError.
+the JSON reply raises UltimateError. A request that fails at the socket (a timeout, a
+refused connection) is followed by one GET /v1/version with a short timeout, and the
+error says whether the Ultimate still answered: a stalled call on a live box and a box
+that went away are different problems (the timeout ledger needs to tell them apart).
+
+BREADBIN_ULTIMATE_CALLLOG=path appends one JSON line per request: wall time (UTC),
+method, path, the readmem/writemem address and length, status, milliseconds, reply
+bytes, and on a failure the error and the probe's result. No host, no password.
 """
+import fcntl
 import http.client
 import json
 import os
+import time
 import urllib.parse
 import uuid
 
 MAX_EVENTS = 64        # keyboard/joystick events per request
 MAX_BODY = 4096        # bytes of JSON per input request
 MAX_PUT_WRITE = 128    # bytes writemem accepts on the PUT (hex in the URL) form
+PROBE_TIMEOUT = 3      # seconds for the /v1/version probe after a failed request
 
+
+
+def require_lock(res="ultimate"):
+    """Refuse (SystemExit) unless this process runs under a live tools/with-lock hold of res. The environment alone
+    is not enough (anyone can set BREADBIN_LOCK_HELD, and a with-lock still queued has not exec'd its command):
+    the lock file must also be locked, and open in this process or one of its ancestors. Hardware runs on the host:
+    inside a container (its own pid namespace, no lock dir) the ancestor walk cannot see the hold, so this refuses."""
+    if " %s=" % res not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
+        raise SystemExit("refused: not under tools/with-lock -r %s" % res)
+    path = os.path.realpath(os.path.join(os.environ.get("BREADBIN_LOCKDIR", "/tmp/breadbin-locks"), res + ".lock"))
+    try:
+        with open(path, "rb") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # got it: nobody holds the lock
+        raise SystemExit("refused: the %s lock is not held (%s)" % (res, path))
+    except BlockingIOError:
+        pass
+    except FileNotFoundError:
+        raise SystemExit("refused: no %s lock file (%s)" % (res, path))
+    pid = os.getpid()
+    while pid > 1:
+        try:
+            if any(os.path.realpath("/proc/%d/fd/%s" % (pid, fd)) == path for fd in os.listdir("/proc/%d/fd" % pid)):
+                return
+            pid = int(open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError):
+            break
+    raise SystemExit("refused: the %s lock is held, but not by this process or its ancestors" % res)
 
 
 def load_local_env():
@@ -82,6 +119,7 @@ class Ultimate:
         self.password = password
         self.attach = attach
         self.post_ok = True     # writemem's POST form works (see writemem)
+        self.calllog = os.environ.get("BREADBIN_ULTIMATE_CALLLOG")
 
     @classmethod
     def from_env(cls, **kw):
@@ -102,15 +140,42 @@ class Ultimate:
             headers["X-Password"] = self.password
         if content_type:
             headers["Content-Type"] = content_type
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "m": method, "path": path}
+        rec.update({k: params[k] for k in ("address", "length") if params and k in params})
+        t0 = time.monotonic()
+        try:
+            status, hdrs, data = self._send(method, url, body, headers, self.timeout)
+        except OSError as e:
+            rec.update(ms=round((time.monotonic() - t0) * 1000), err=str(e) or type(e).__name__)
+            rec["probe"] = self._probe(headers)
+            self._log(rec)
+            raise UltimateError(f"{method} {url}: {e} (then /v1/version: {rec['probe']})") from e
+        rec.update(status=status, ms=round((time.monotonic() - t0) * 1000), bytes=len(data))
+        self._log(rec)
+        return status, hdrs, data
+
+    def _send(self, method, url, body, headers, timeout):
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
         try:
             conn.request(method, url, body=body, headers=headers)
             r = conn.getresponse()
             return r.status, dict(r.getheaders()), r.read()
-        except OSError as e:
-            raise UltimateError(f"{method} {url}: {e}") from e
         finally:
             conn.close()
+
+    def _probe(self, headers):
+        """After a failed request: does the Ultimate answer at all? A short string."""
+        t0 = time.monotonic()
+        try:
+            status, _, _ = self._send("GET", "/v1/version", None, headers, PROBE_TIMEOUT)
+            return f"HTTP {status} in {round((time.monotonic() - t0) * 1000)} ms"
+        except OSError as e:
+            return f"no answer ({e or type(e).__name__}) after {round((time.monotonic() - t0) * 1000)} ms"
+
+    def _log(self, rec):
+        if self.calllog:
+            with open(self.calllog, "a") as f:
+                f.write(json.dumps(rec) + "\n")
 
     def call(self, method, path, params=None, body=None, content_type=None):
         """Request that answers with JSON; returns the parsed dict."""

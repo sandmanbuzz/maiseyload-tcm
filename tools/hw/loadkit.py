@@ -230,8 +230,12 @@ def is_softiec(name):
     return "softiec" in name.lower() or "iec drive" in name.lower()
 
 
-def check_machine(u):
-    """What voids a run and is not ours to change: refuse, do not warn."""
+def check_machine(u, bench=True):
+    """What voids a run and is not ours to change: refuse, do not warn. At a harness's start (bench=True) the
+    machine must also be the declared bench (tools/hw/bench.py: config, drives, mounts, the lock)."""
+    if bench:
+        import bench as bench_state  # it imports this module
+        bench_state.check(u)
     why = ["cannot read %s / %s, so it could not be put back" % i
            for i in (KERNALROM, SOFTIEC, BUSID) if cfg_get(u, i) is None]
     kernal = cfg_get(u, KERNALROM)
@@ -352,7 +356,7 @@ def report(block, screen, t0, log, soak=None, runid=None):
     return 0 if res["passed"] else 1, res
 
 
-def run(u, kit, wait, log, writer=None, sleep=time.sleep, clock=time.time):
+def run(u, kit, wait, log, writer=None, sleep=time.sleep, clock=time.time, bench=True):
     """The hardware flow against client u. -> (exit code, parsed results or None)."""
     log("machine: %s" % {k: v for k, v in u.info().items() if k in ("product", "firmware_version")})
     u.resume()                       # a run that died while paused leaves the machine paused; reset keeps it
@@ -360,12 +364,12 @@ def run(u, kit, wait, log, writer=None, sleep=time.sleep, clock=time.time):
     log("before: drives %s, software IEC %s, drive A bus %s, KERNAL %s" % (
         saved["drives"], saved["config"][SOFTIEC], saved["config"][BUSID], saved["config"][KERNALROM]))
     log(", ".join("%s %r" % (i[1], cfg_get(u, i)) for i in (SYSMODE, CPUSPEED)))
-    check_machine(u)                 # before the disk is written
+    check_machine(u, bench)          # before the disk is written; a dry run has no bench to check
     res, code, restored = None, 2, False
     try:
         if writer:
             writer(kit, log)
-            check_machine(u)         # the writer swaps the KERNAL
+            check_machine(u, bench=False)    # the writer swaps the KERNAL and mounts its image
         quiet_bus(u, log, sleep)
         sleep(3)
         u.run_prg(kit["prg"])
@@ -465,7 +469,7 @@ def main(argv=None):
                 u = ultimate.Ultimate(fake.host, port=fake.port)     # never BREADBIN_ULTIMATE
                 writer = (lambda k, lg: lg("dry run: would write %s with write-physical.sh" % k["paths"]["d64"])) \
                     if a.write_disk else None
-                code, res = run(u, kit, wait, log, writer, sleep=lambda s: None)
+                code, res = run(u, kit, wait, log, writer, sleep=lambda s: None, bench=False)
             elif a.action == "read":
                 u = ultimate.Ultimate.from_env()
                 code, res = report(*read_results(u, log, time.sleep), None, log)

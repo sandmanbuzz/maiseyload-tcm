@@ -1,0 +1,1 @@
+Before doing anything in this repository, read CONSTITUTION.md and follow it. It is short and it overrides convenience. When a rule seems ambiguous, read the document its "why:" line names before acting.

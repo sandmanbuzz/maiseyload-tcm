@@ -80,6 +80,12 @@ def main(argv=None):
         os.execv(lock, [lock, "-r", "ultimate", "--", sys.executable, os.path.abspath(__file__)]
                  + (argv if argv is not None else sys.argv[1:]))
     u = ultimate.Ultimate.from_env()
+    try:
+        import bench
+        bench.check(u)                   # before System Mode changes: the declared bench, a live hold
+    except loadkit.Refused as e:
+        print(json.dumps({"ok": False, "refused": str(e)}))
+        return 1
     out, code = {}, 2
     try:
         u.resume()

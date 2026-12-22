@@ -506,18 +506,38 @@ wkl:    lda jj
         sta ncm                 ; progress
         lda lkt
         bne wk0
-        lda jj
-        cmp nn
-        bne wkf                 ; the chain ends before the directory's count: not ours, or damaged
+        lda jj                  ; the end is the chain's, whatever the directory counted
+.ifndef BST
+        cmp nn                  ; (but after a rescued block the count must hold: it alone tells a
+        beq wke                 ; mislabelled one's chain from ours)
+        ldx nres
+        bne wkf
+wke:
+.endif
         sta eb
         lda lks
         sta el
         lda #2
         clc
         rts
-wk0:    ldx jj
+wkm:    lda #0                  ; (wkm and wkf here: in a branch's reach of all of walk)
+        clc
+        rts
+wkf:    sec
+        rts
+wk0:    ldx jj                  ; (A lkt)
         cpx nn
-        beq wkf                 ; longer than the directory's count
+        bcc wk1
+.ifndef BST
+        ldy nres                ; (as at the end)
+        bne wkf
+.endif
+        stx nn                  ; longer than the directory's count: N grows with the walk, one past it, so
+        inc nn                  ; plan asks the anchor alone and facc takes only that
+        cmp trk
+        beq wk2
+        cmp ftk                 ; and a grown chain that comes back to the file's first track is a loop (the
+        beq wkf                 ; count no longer ends one): broken, not 200 blocks of it first
 wk1:    cmp trk
         beq wk2
         cmp #1                  ; another track
@@ -533,11 +553,6 @@ wk1:    cmp trk
         jsr newtrk
         lda #1
         clc
-        rts
-wkm:    lda #0
-        clc
-        rts
-wkf:    sec
         rts
 wk2:    ldx lks                 ; the same track: no loop, on the track
         cpx nsc
@@ -1307,10 +1322,11 @@ de8:    lda zp
         jmp aex
 
 ; facc (chainload.take): a file block. Its sector predicted (pos: index i, j = jb + i); the link d0, d1 set
-; aside (l0/l1, never stored: at its place it would be the previous block's last two bytes); only the file's
-; last block goes at N - 1, and only as the walk's anchor (header-proven), none past it; a
-; rescued block only when its link agrees with the prediction; block 0 checked whole before its load address
-; is believed. Then the bytes go to their place as they are decoded (24 cycles a byte), the last block's up
+; aside (l0/l1, never stored: at its place it would be the previous block's last two bytes). The directory's
+; count N bounds the prediction and is not the file's length (fast2.md, "The directory's count is a bound"):
+; an end block goes to the stash, a linked one to its place below N - 1, and at N - 1 or past it only the
+; anchor's; a rescued block only when its link agrees with the prediction; block 0 checked whole before its
+; load address is believed. Then the bytes go to their place as they are decoded (24 cycles a byte), the last block's up
 ; to its d1; own[i] is $FF while they are written and s once the XOR holds.
 arj1:   jmp arj
 facc:
@@ -1370,16 +1386,18 @@ fa2:    ldx BLK,y               ; the link (and block 0's load address): decoded
         iny
         cpy off
         bne fa2
-        ldx k                   ; the overrun guard: k < N - 1 with a link, or N - 1, the end
-        inx
-        cpx nn
-        beq fal
-        bcs arj2                ; past N - 1
-        lda BLK
-        beq arj2                ; an end before N - 1
+        lda BLK                 ; the overrun guard. N, the directory's count, bounds the prediction and
+        beq fal                 ; is never the file's length: an end goes to the stash wherever it is
+        ldx k                   ; a link: below N - 1 to its place (the count says the file goes on); at
+        inx                     ; N - 1 or past it only the anchor's, the block the chain names (its link
+        cpx nn                  ; says the same)
 .ifdef BST
-        bne fa8                 ; always: no rescued block
+        bcc fa8                 ; (no rescued block)
+        ldx s
+        cpx an
+        beq fa8
 .else
+        bcs fa3a
         ldx rsf
         beq fa8
         cmp trk                 ; a rescued block: inside a track, its link the sector predicted next
@@ -1388,6 +1406,12 @@ fa2:    ldx BLK,y               ; the link (and block 0's load address): decoded
         cpx psx                 ; before it (walk) must name it; the rest is walk's chain check
         bne arj2
         beq fa8
+fa3a:   ldx rsf                 ; (the anchor: never a rescued one)
+        bne arj2
+        ldx s
+        cpx an
+        beq fa8
+        bne arj2
 fa3i:   ldx BLK + 1
         cpx nsc
         bcs arj2
@@ -1398,25 +1422,38 @@ fa3i:   ldx BLK + 1
         beq fa8
 .endif
 arj2:   jmp arj
-fal:    lda BLK                 ; N - 1: not the end, or a rescued one (the walk could not tell a wrong
+fal:
         .ifndef BST
-        ora rsf                 ; file's end from ours): not it
+        lda rsf                 ; an end: never a rescued one (the walk could not tell a wrong file's end
+        bne arj2                ; from ours)
         .endif
-        bne arj2
         lda k
         beq fa8                 ; block 0 (an end too): asked alone, by the directory
         ldx ii                  ; else into UT1's page, whatever file it is of (an unproven one's d1 may be past
-        lda #$ff                ; ours): stcp copies it once the walk has come to it; ust drops it
+        ldy stf                 ; ours): stcp copies it once the walk has come to it; ust drops it. One stash:
+        beq fal1                ; the anchor's end (the chain's own) takes it and keeps it; of the others the
+        lda own - 1,y           ; highest index does (N - 1, as ever, when the count is right)
+        cmp an
+        beq arj2                ; (the anchor's is in it)
+        lda s
+        cmp an
+        beq fal0
+        cpx stf
+        bcc arj2                ; (a higher index's is)
+fal0:   lda #$ff
+        sta own - 1,y
+fal1:   lda #$ff
         sta own,x
         inx
         stx stf
         ldy #0
         lda #>UT1
         jmp fb1b
-fa8:    lda k
+fa8:    ldx k
         beq fb0
-        cmp jmx
-        bcs arj2                ; past the resident part
+        inx
+        cpx jmx
+        bcs arj2                ; a whole block past the resident part (jmx: the last, the stash's, is one more)
         jmp fb1
 fb0:    ldy #4                  ; block 0: the whole XOR first, then the load address
         lda xs
@@ -1556,6 +1593,8 @@ fb6a:   ldx s
         lda rsf
         beq fb7
         inc nres
+        bne fb7
+        dec nres                ; (it stays at 255: walk asks whether one was placed)
 .endif
 fb7:    jmp aex
 
@@ -1955,9 +1994,9 @@ l1:     .res 21
         .include "hookcold.s"   ; (its size pins qstub's address: hookcold.s)
 .ifndef H81
 .ifdef BST                      ; free: hdir's and rd1's 18/0 code gone (-74; -71 without BST's longer xck),
-        .res 78                 ; fb0's and r4's +8, c6fa70f's -12: qstub where 86b1f17 had it (hookcold.s),
-.else                           ; in both builds
-        .res 75
+        .res 36                 ; fb0's and r4's +8, c6fa70f's -12, the count as a bound only +42 (+73 without
+.else                           ; BST: nres's checks, fa3a): qstub where 86b1f17 had it (hookcold.s), in both
+        .res 2                  ; builds
 .endif
 .endif
 .endif

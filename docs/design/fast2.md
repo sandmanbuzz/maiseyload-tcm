@@ -1511,6 +1511,16 @@ The owner plans a best-effort screen-on alternate for the package, below the bla
 
 **Either way:** raster splits and music stop, since LOAD runs with IRQs off; SAVE needs its raster guard back (before 5b17dd3: 2,512 against 3,058 B/s in VICE, JiffyDOS ROMs). Make it an assembly define with two `H` files: the tables and the send differ, and there is no reason to carry both resident.
 
+## Media pre-flight (2026-12-18)
+
+Before a run on the physical 1541, check that the disk holds the image, every sector of it: `tools/hw/preflight.py check IMAGE.d64` (read-only; it takes the `ultimate` lock itself; `--dry-run` against the fake server). The 2026-12-17 directory soak lost two runs to a Keymaster nibbler copy that left all of track 19 unreadable (`23, READ ERROR, 19, 06`). A file compare found that only because a file happened to cross track 19.
+
+- *How:* `tools/hw/preflight.s` is started by `runners:run_prg`. It puts about 100 bytes of code in drive RAM ($0500) by M-W, then per track runs it by M-E and fetches its results by M-R. The drive code reads each sector by its own job queue (buffer 0, up to 5 tries, sectors in the order 0, 2, 4, ..., 1, 3, 5, ...) and keeps the job result and two Fletcher-style sums of the 256 bytes (a running sum and the sum of it, so swapped bytes show). After each track it stores the track number as a tag, and the host refuses results whose tag does not match (status $40: the drive code did not run for that track). Nothing is written to the disk. The headers are matched against the ID that `I0` reads.
+- *Verdict:* every sector must give job result 1 and the image's sums. Where the image carries an error table, a sector it marks bad must fail with that code. Output is one JSON line: `{passed, complete, ok, bad: [[track, sector, got, want]]}`. Exit 0 pass, 1 bad sectors, 2 not finished or the harness failed (any exception is caught and reported as exit 2 with a JSON error). Before the program starts, the host clears the result block by one memory write, so an earlier run's pass cannot be read back as this one's.
+- *Contact:* the same as `loadkit.py`: the Ultimate's drives and software IEC off and put back, then NO contact for `--wait` seconds (default 300), then one memory read. If that read finds no `PF` marker, the run took longer than the wait. `read IMAGE.d64` reads the results again later; it is a DMA read, so use it only when the program has finished, never while the drive may still be on the bus. Exit 2 after the full wait most likely means a very bad or unformatted disk (every sector paying its 5 tries) or a drive that never answered: the drive's state is then unknown and the bench needs a power cycle before the next run.
+- *Proven:* VICE (`experiments/gcr/test_preflight.py`, 3 of 3 with stock ROMs and 3 of 3 with the JiffyDOS C64 and 1541 ROMs; each test also checks the image file is unchanged): a good disk gives 683 ok; an error table marking track 19 bad gives exactly its 19 sectors as 23 READ ERROR; one changed byte is found. Hardware (2026-12-18, physical JiffyDOS 1541, read-only, one attempt): the party trophy disk, side 2, against its release image passed, 683 of 683 sectors with job result 1 and matching sums, in a 480 s wait. The run time inside the wait is not measured (no contact by design), so the 300 s default stays an estimate: about 140 s for a good disk at a sector per revolution, and every bad sector costs its 5 tries. Not yet proven on hardware: a disk with a bad track, and the run after a real write.
+- *Next:* run it after every media write (`write-physical.sh`, `mcdup.sh`), and refuse to soak a disk it fails.
+
 ## 1581 LOAD on hardware: the hook against the ROM path (2026-12-13)
 
 Measured on the 1581 clone (device 8 after a software renumber), DTB's 44,956 bytes, JiffyDOS C64, 1541 off the bus,
@@ -1646,3 +1656,80 @@ the bus probe, where the test wants 12; the ROM loads either way), which fails t
 class a cell has no OS image here. The whole gate (139 classes) ran on dd5bed2 with stock ROMs: 100 pass, 34
 without the image, the 3 known lab reds, and 2 monitor timeouts under a loaded host that passed in the run
 above. `make test-host`: 63 OK. Not run: hardware.
+
+## The directory's count is a bound (2026-12-18, backlog 2)
+
+**The defect.** Lane C's review fix made the chain's length equal the directory's count ("no grow mode"): `facc`
+took an end block only at index N − 1 and a linked block only below it, and `walk` failed a chain that ended
+anywhere else. A count that is not the chain's length (a "0 blocks" entry, dir art, an edited directory) left the
+walk standing in front of the one block the guard refused. Six commands later the LOAD fell back (rst 4) and the
+ROM loaded the whole file: 22 s more for 30 blocks, 43 s for 60 (VICE, PAL, stock ROMs, `test_hkcount` on
+38f5b10).
+
+**The rule now.** The count bounds the prediction. The file's length is the chain's.
+- *An end block* (link track 0) goes to the stash at any predicted index, and the walk ends where the chain
+  does. One stash: the anchor's end (the block the chain names) takes it and keeps it; of the others the highest
+  index does, which is N − 1 when the count is right, as before.
+- *A linked block* goes straight to its place below N − 1, as before: the count says the file goes on. At
+  N − 1 or past it only the anchor is taken: the chain names it, and its own link says the file goes on, so
+  its 254 bytes are inside the file.
+- *A count too short:* when the walk passes the count, N becomes one more than the walk has. `plan` then asks
+  the anchor alone, and the file comes in chain order, one block a command. Nothing unproven is stored.
+- *A loop:* the count used to end a chain that links back into itself. Now a grown chain that comes back to the
+  file's first track from another one is a broken chain (rst 8) at once: one pass of the chain, not the 200
+  blocks that fit in memory. A loop on one track was caught before and still is (`wk2`).
+- *Past the resident part:* a whole block is stored only where it fits below `LIMIT` (`fa8`: k + 1 < `jmx`); the
+  last block stays in the stash until `rok` has checked the end, as before.
+- *Without BST* (the screen-on build, LD) a rescued block has no sector id, and the count was what told a
+  mislabelled one's chain from the file's. So there the count must still hold once a rescued block has been
+  placed (`nres`, which now stops at 255); an end and the anchor are never rescued ones. With a rescued block
+  and a wrong count the LOAD is the ROM's (rst 8), as in v1.0.
+
+**What it costs** (VICE, 288cfa1, each file against itself on a disk with every count right, srv5 resident):
+
+| count | stock layout (interleave 10) | interleave 6 |
+|---|---|---|
+| too long by 1, 5, 30 | 0.00 to 0.34 s | 0.00 to 0.40 s |
+| 12 blocks counted 177, on a shared track | 1.19 s | 0.67 s |
+| one short (30 blocks) | 0.29 s | 0.23 s |
+| 0 for 30 blocks | 1.60 s | 0.06 s |
+| 40 for 60 blocks | 2.06 s | 1.13 s |
+| one block counted 0 or 5 | 0 | 0 |
+
+The screen-on build: 0.0 to 0.5 s for a count too long (1.42 s for the 177), 0.28 s for one short, 1.20 s for
+0 of 30, 1.63 s for 40 of 60. A grown block costs what chain order costs: the next
+block is an interleave further on, so about two blocks a revolution at interleave 10 (0.05 to 0.1 s a block
+more than the fast path), and almost nothing at interleave 6. The ROM's LOAD takes 0.73 s a block.
+
+**Limits, said plainly.**
+- *A loop that never comes back to the file's first track* (the last block linked into a later track) runs
+  until a block no longer fits below `LIMIT`: up to about 200 commands, 20 s or more, before the ROM gets it.
+  The ROM's LOAD of such a chain never ends. A real file that comes back to its first track with a count too
+  short (a fragmented disk) is the ROM's too.
+- *A count too long still lets predicted blocks land between the file's end and the count's place for its last
+  block* (up to 2,290 bytes in the test: other files' blocks on a shared track). v1.0 did the same and then fell
+  back; it is the limit "Chain loader" records. Nothing is written past the count's extent, below the file, or at
+  `LIMIT` and above. Stopping it needs a buffer for a track or chain order for every file.
+- *A count past what fits below `$D000`* (from `$0801`: 203 or more, and every count of 256 or more) is the
+  ROM's at once (rst 7), as before: a real file that long is the ROM's, and reading 200 blocks to find out
+  which it is would cost that file 7 s.
+- *Chain order is the floor for a count too short.* Faster needs the links of a track before its bytes are
+  stored: a first command that only checks each block and keeps its link, a second that stores. That is two
+  passes a track against chain order's 21 × interleave / 21 revolutions, a gain at interleave 10 and none at 6,
+  for about 75 bytes. Not built.
+- *On hardware the screen-on build rescues blocks,* so there a wrong count will often still be the ROM's.
+
+**Bytes.** `ld.s` +42 (BST) and +73 (the screen-on build), taken from the pad in front of `qstub`: 78 to 36 and
+75 to 2. The hook PRG is 10,809 bytes and the screen-on one 10,739, as before; `qstub` and everything after it
+stay where they were, and `h4.s` is in front of the change. LD grows 73 bytes (29 blocks, as before). Between
+blocks the host's time changes by a few cycles with BST; in the screen-on build `fb2`'s branch no longer crosses
+a page, so each block is decoded 254 cycles sooner (24 cycles a byte, as the BST build always was).
+
+**Tests.** `experiments/gcr/test_hkcount.py`: `Count`, `CountNtsc`, `CountK6` (interleave 6), `CountOn` (the
+screen-on build) and `CountOnRescue` (the rescue fault on a track of a file counted one short: rst 8, the ROM's,
+exact; the same file with a right count fast with rescued blocks). Each LOAD also checks the RAM under I/O and,
+against the right count's LOAD, zero page; `test_cycle` loads a looped file (rst 8 within one pass); the files
+at `$A000` sit on the edge of what fits (49 blocks: a count of 49 and 50, a chain grown to 49 and to 50).
+The stack page is not compared: with BST it is the block buffer. Host: `test_chain.ChainUnit` with the
+model (`chainload.py`) changed the same way: every count from 0 to 40 over, every interleave tried, and a
+mislabelled or rescued block with a wrong count. Not run: hardware.
