@@ -408,7 +408,7 @@ def fake_server(kit, failed=()):
 
     def on_readmem(a, n):
         if a == RES:
-            f.poke(RES, fake_block(kit["soak"], failed, kit["runid"], kit["dirs"]))
+            f.poke(RES, fake_block(kit["soak"], failed, kit["runid"], kit.get("dirs", 0)))
     f.on_readmem = on_readmem
     return f.start()
 
