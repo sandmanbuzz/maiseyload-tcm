@@ -195,6 +195,8 @@ def _main(a):
             signal.signal(sig, stop)
         u = ultimate.Ultimate.from_env()
         try:
+            import bench
+            bench.check(u)
             code, res = run(u, d64, build(), a.wait, log)
         except loadkit.Refused as e:
             log("REFUSED: %s" % e)
