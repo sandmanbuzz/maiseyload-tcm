@@ -21,3 +21,9 @@ Front of the queue, in order. The owner set the order on 2026-12-17.
    mitigation is for the hook to answer FILE NOT FOUND itself when its directory read is conclusive. The
    cost is contract drift: the drive's error channel would show 00 rather than 62, and the hook's name
    matching would have to equal the DOS's exactly. Not for the release.
+6. **dtbhw reads the hook's `rst` from ROM.** `rst` sits in the RAM under the KERNAL ($EE9C at v1.0).
+   `tools/hw/dtbhw.py` pauses, writes $35 to $0001 and reads it by REST, but $00/$01 are the 6510's own port: a
+   DMA write to $0001 lands in the RAM behind the port and never changes the banking, so the read returns the
+   KERNAL's byte ($8D = 141 on the stock ROM, every run; the v1.0 claim run's "rst 141"). `rst_cram` ($DBE7) is
+   only the colour RAM's default. Fix: a copy of `rst` below $D000 in the hook, or a tiny stub run on the CPU with
+   $01=$35 that copies it down. Check every harness readmem that relies on writing $01. Found 2026-12-18.
