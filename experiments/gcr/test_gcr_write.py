@@ -3118,13 +3118,16 @@ class Hook(unittest.TestCase):
         finally:
             v.close()
 
-    def others(self, tag, extra, edv=None):
+    def others(self, tag, extra, edv=None, spr=0):
         """Another device on the bus (fast2.md, lane H): the bus probe finds it before drive 8 leaves its DOS
         (reason 11), and the ROM's LOAD loads the file, byte-exact, twice. With edv, that device's error
-        channel is read after each LOAD: it answers ('73', its power-on message, unread, then '00')."""
+        channel is read after each LOAD: it answers ('73', its power-on message, unread, then '00'). spr: $D015
+        for the LOADs (step checks it is put back: hm9n's restore, the probes having switched them off)."""
         v, r, prg = self.start(tag + ("15" if self.RG15 else ""), extra=extra)
         L = r["labels"]
         try:
+            if spr:
+                self.poke(v, L["dspr"], bytes([spr]))
             for i, what in enumerate(("%s first" % tag, "%s second" % tag)):
                 self.poke(v, L["rst"], b"\xee")
                 rec = self.step(v, L, secs=900, edv=edv or 8)
@@ -3150,6 +3153,11 @@ class Hook(unittest.TestCase):
         stage and the session (before lane H: DEVICE NOT PRESENT, drive 8 left out of its DOS, a second LOAD
         hung)."""
         self.others("d9", ("-drive9type", "1541", "-9", self.blank()), edv=9)
+
+    def test_drive9_sprites(self):
+        """test_drive9 with every sprite on: the probes switch them off (hm6) and the way out to the ROM's LOAD
+        (hm9n, reason 11) puts them back; hout is never reached there."""
+        self.others("d9s", ("-drive9type", "1541", "-9", self.blank()), edv=9, spr=0xff)
 
     def test_drive9_1581(self):
         """A 1581 as drive 9 (the owner's bench has a 1581-compatible on the bus all the time)."""
