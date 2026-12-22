@@ -2,11 +2,17 @@
 above 9, which the first exclusive mode needed). Sleeps are short; -t takes whole seconds; skipped without flock(1)."""
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+
+# A suite started in the background (land.sh under nohup or '&') inherits SIGINT ignored, and a signal ignored
+# on entry stays ignored in every child sh: the Ctrl-C tests would then time out. A handler here is reset to
+# the default across exec, so the children see SIGINT as a terminal would deliver it.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 
 LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "with-lock")
 
