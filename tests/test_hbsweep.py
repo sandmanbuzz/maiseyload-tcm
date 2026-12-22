@@ -10,12 +10,20 @@ time; a stall is a delay where done never comes.
 BREADBIN_HBSWEEP is start:stop:step in units of about 1 ms (1,000 cycles), or a list "a,b,c". Prints one line per
 delay: ok, or STALL with both CPUs' registers (then a fresh VICE for the rest).
 
-Found (JiffyDOS ROMs both sides, 0:300:10): v1.0 stalled at 100, rel/1.0.1 at 100 and on another run at 140,
-main none in 31 but its Release.test_scratch stalled the same way in the same run. So the stall is in v1.0 too
-and is not a function of the gap alone: the drive is back in its ROM ($ec14-$ec98), the C64 in the
-JiffyDOS KERNAL's bus code ($f4f3, $fbc1, $fbee)."""
+Found (2026-12-22): it stalls about once in 60 whatever the gap, and not because of the hook. Every stall had
+the whole listing in (the same end address, $90 EOI); the hang is the closing handshake after it, the drive in
+its ROM's idle loop ($ec0e-$ec98) with the bus released, the C64 in the KERNAL's bus code. Per 300 delays:
+JiffyDOS both sides, hook 5 (v1.0 and main the same rate within noise); JiffyDOS, no hook 5; stock ROMs,
+no hook 5; stock ROMs, hook 10; BREADBIN_HBSWEEP_QUIET=10 (no monitor contact while the LOADs run) still 3 in
+230 stock and 3 in 200 JiffyDOS. So it is VICE's (KERNAL LOAD then LOAD"$"), and HandBack's, Release's and
+test_scratch's rare JiffyDOS timeouts are this. Hardware: not yet run.
+
+BREADBIN_HBSWEEP_NOHOOK=1: the control (the hook never installed). BREADBIN_HBSWEEP_DUMP=1: both CPUs' zero
+page, the drive's VIAs, the C64's stack and the listing at a stall. BREADBIN_HBSWEEP_QUIET=S: S seconds with
+no monitor contact after each SYS."""
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -73,8 +81,9 @@ class Sweep(unittest.TestCase):
                 v.wait_for("ready.", timeout=60)
                 v.type('load"*",8,1\n')
                 v.wait_for("ready.", timeout=60, after='"*",8,1')
-                v.type("run\n")
-                v.wait_for("ready.", timeout=60, after="run")
+                if not os.environ.get("BREADBIN_HBSWEEP_NOHOOK"):     # the control: no hook, both LOADs the ROM's
+                    v.type("run\n")
+                    v.wait_for("ready.", timeout=60, after="run")
                 v._cmd("> %04x %s" % (ML, " ".join("%02x" % b for b in routine())))
                 v._cmd("> %04x %s" % (NAMEP, " ".join("%02x" % b for b in trv.Release.FILE.encode().lower())))
                 v._cmd("> %04x 24" % (NAMEP + 0x20))
@@ -83,6 +92,8 @@ class Sweep(unittest.TestCase):
                     v._cmd("> %04x %02x %02x 00 00 00" % (DLY, d & 255, fine))
                     tag = "sys49152:rem %d" % d
                     v.type(tag + "\n")
+                    if os.environ.get("BREADBIN_HBSWEEP_QUIET"):    # no monitor contact while the LOADs run
+                        time.sleep(float(os.environ["BREADBIN_HBSWEEP_QUIET"]))
                     try:
                         v.wait_for("ready.", timeout=45, after=tag)
                         ok = v.mem(DONE, DONE)[0] == 0xA5
@@ -95,7 +106,13 @@ class Sweep(unittest.TestCase):
                         continue
                     v._cmd("device 8:")
                     regs = " ".join(v._cmd("r").split()[-12:])
+                    if os.environ.get("BREADBIN_HBSWEEP_DUMP"):
+                        for c in ("m 0000 00ff", "m 0200 0245", "m 1800 180f", "m 1c00 1c0f"):
+                            print("hbdump 8 %s:\n%s" % (c, v._cmd(c)), file=sys.stderr)
                     v._cmd("device c:")
+                    if os.environ.get("BREADBIN_HBSWEEP_DUMP"):
+                        for c in ("m 0090 00c4", "m 0100 01ff", "m 4000 403f", "m dd00 dd0f"):
+                            print("hbdump c %s:\n%s" % (c, v._cmd(c)), file=sys.stderr)
                     print("hbsweep %d+%d: STALL drive %s; c64 %s" % (d, fine, regs, " ".join(v._cmd("r").split()[-12:])),
                           file=sys.stderr)
                     stalls.append(d)
