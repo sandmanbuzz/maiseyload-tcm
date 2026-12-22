@@ -5,9 +5,9 @@ World record KERNAL fastloader
 
 @RATIO@ times the KERNAL's own LOAD.
 @LOAD@ bytes a second in. @SAVE@ out.
-Stock C64, stock 1541. No cart, no
-cable, no ROM, no special files.
-One PRG.
+Measured with JiffyDOS ROMs; needs
+none. No cart, no cable, no ROM, no
+special files. One PRG.
 
 Faster than every cartridge we could
 find. The one thing that loads faster
