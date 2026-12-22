@@ -67,3 +67,9 @@ Front of the queue, in order. The owner set the order on 2026-12-17.
      restore also puts back the value saved at entry over whatever that IRQ set; `hout` did this before.
      The fuzz only poked `$D015` from the monitor.
    The old VICE models run since 01bc90d (KERNAL r3 pinned): 12/12. Not run: hardware.
+8. **The no-disk hang (1.1, owner 2026-12-22: "The fix can hold for 1.1").** HookOn.test_nodisk hangs
+   5/139 with 1.0.1's `ld.s`, 0/138 with v1.0's, in VICE; at the stock TKSA turnaround in the directory
+   phase (`docs/design/release-1.0.1.md`, Known limits). Find the cause; try it on hardware.
+9. **The hardware format waits a fixed stock-DOS time** (owner, 2026-12-22). A JiffyDOS 1541 formats in
+   about 45 s; `dtbhw` waits 150 s. Key the wait to the drive ROM, or detect the end without a DMA read
+   during IEC traffic.
