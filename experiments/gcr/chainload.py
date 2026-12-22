@@ -16,7 +16,9 @@ last predicted block, or the end when it is the file's last); and nothing is eve
 through the chain walk. A normal block's id is its header (Seeker checks the header checksum).
 
 State, as a 6502 port keeps it (bytes):
-  N        the directory's block count: the prediction's bound (2)
+  N        the directory's block count: the prediction's bound (2), never the file's length (the chain's
+           end is). Too long: the end is taken where the chain has it. Too short: N follows the walk, one
+           past it, and only the anchor (the block the chain names) is asked and taken, in chain order
   T, NS    the track being read and its sector count (2)
   A, J     the anchor: the chain's next sector on T, its index in the file (1, 2)
   JB       the index of T's first block in the file (2)
@@ -67,6 +69,8 @@ class ChainLoad:
         self.LOAD = None
         self.J, self.end, self.endlen, self.cmds, self.log = 0, None, 0, 0, []
         self.stash = None
+        self.nres = 0                      # rescued blocks placed: after one, the count must hold (walk)
+        self.T0 = t0                       # the file's first track (walk: a grown chain's loop)
         self.track(t0, s0)
 
     def track(self, t, s):
@@ -106,11 +110,17 @@ class ChainLoad:
         if i == FF:
             return "unpredicted"
         j, last = self.JB + i, d[0] == 0
-        if j > self.N - 1 or last != (j == self.N - 1):
-            return "overrun"            # nothing past N - 1, no end before it
-        if rescued:                     # no id of its own: only inside a track, its link the prediction's next
+        if j and not last and j >= self.N - 1:
+            if s != self.A or rescued:  # at the count's last block or past it, a link: only the anchor's (the
+                return "overrun"        # chain names it: the file goes on), never a rescued one
+        elif rescued:                   # no id of its own: only inside a track, its link the prediction's next
             if last or d[0] != self.T or d[1] >= self.NS or self.POS[d[1]] != i + 1:
                 return "rescue-link"
+        if last and j and self.stash:   # one stash: the anchor's end takes it and keeps it; of the others the
+            h = self.stash[0]           # highest index does (N - 1, as ever, when the count is right)
+            if self.OWN[h] == self.A or (s != self.A and i <= h):
+                return "stash"
+            self.OWN[h], self.stash = FF, None
         if j == 0:
             self.LOAD = d[2] | d[3] << 8
             body, at = d[4:d[1] + 1] if last else d[4:], self.LOAD
@@ -122,6 +132,7 @@ class ChainLoad:
             self.mem[at:at + len(body)] = body
         self.OWN[i] = s
         self.LNK[s] = (d[0], d[1])
+        self.nres += rescued
         return "placed"
 
     # -- the chain walk ----------------------------------------------------------------------------
@@ -131,16 +142,21 @@ class ChainLoad:
             lt, ls = self.LNK[self.A]
             self.ACC |= 1 << self.A
             self.J += 1
-            if lt == 0:
-                if self.J != self.N:
-                    raise Fail("the chain ends at %d blocks, the directory says %d" % (self.J, self.N))
+            self.ncmd = 0               # progress (ld.s ncm: MAXCMD is commands without the walk moving)
+            if lt == 0:                 # the end is the chain's, whatever the directory counted; but after
+                if self.J != self.N and self.nres:      # a rescued block only the count tells a mislabelled
+                    raise Fail("the chain ends at %d blocks, the directory says %d" % (self.J, self.N))  # one's chain from ours
                 self.end, self.endlen = self.J, ls - 1
                 if self.stash:          # its place: the chain came to it
                     _, at, body = self.stash
                     self.mem[at:at + len(body)] = body
                 return "done"
-            if self.J == self.N:
-                raise Fail("the chain is longer than the directory's %d blocks" % self.N)
+            if self.J >= self.N:
+                if self.nres:
+                    raise Fail("the chain is longer than the directory's %d blocks" % self.N)
+                self.N = self.J + 1     # grown: the anchor alone is asked and taken (plan, take)
+                if lt != self.T and lt == self.T0:
+                    raise Fail("a grown chain back on its first track %d: a loop" % lt)
             if lt != self.T:
                 if not 1 <= lt <= 35 or ls >= gcr.sectors(lt):
                     raise Fail("link %d/%d" % (lt, ls))

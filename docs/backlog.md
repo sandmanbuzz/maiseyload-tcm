@@ -9,6 +9,18 @@ Front of the queue, in order. The owner set the order on 2026-12-17.
    explicitly, as every credit line does.
 2. **Wrong block count costs about 30 s.** When a directory entry's block count is wrong, the hook's LOAD
    takes about 30 s longer. Owner: fix after the release. Fable raised it in the post-attack review (Q2).
+   Fixed in `ld.s` under VICE (`docs/design/fast2.md`, "The directory's count is a bound"): the count bounds
+   the prediction and the chain's end is the file's. Open: a hardware pass (both builds; the screen-on build
+   keeps the count once it has rescued a block). Known limits, not fixed:
+   - a count past what fits below `$D000` (203 or more from `$0801`, every count of 256 or more) still goes
+     to the ROM (rst 7);
+   - a count too long still writes predicted blocks between the file's true end and the count's extent, as
+     v1.0 did; the difference is that the LOAD now ends fast and reports success;
+   - the screen-on build keeps the strict rule (the count must hold) once it has rescued a block, so on
+     hardware a wrong count there will often still be the ROM's;
+   - a count too short loads in chain order (about 0.1 s a block at interleave 10);
+   - a looped chain that does not come back to the file's first track runs to the memory limit (about 200
+     commands) before it fails.
 3. **The 18/0 drop: hardware proof.** `idck` takes the disk ID from the first directory block and no longer
    reads 18/0 (74b1d30). Owner: keep it, and prove it in the post-Fable hardware pass (Q1).
 4. **42-block golf.** Not now (owner, Q3). It is listed here so it is not lost.
