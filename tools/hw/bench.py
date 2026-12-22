@@ -153,6 +153,13 @@ def proc(pid):
     return st[st.index("(") + 1:st.rindex(")")], int(rest[19])
 
 
+def in_container(pid):
+    try:
+        return "libpod" in open("/proc/%s/cgroup" % pid).read()
+    except OSError:
+        return False
+
+
 def uptime():
     return float(open("/proc/uptime").read().split()[0])
 
@@ -229,6 +236,8 @@ def census(min_h=1.0, kinds=KINDS, running=None):
     for d in os.listdir("/proc"):
         p = d.isdigit() and proc(d)
         if not p or p[0] not in kinds:
+            continue
+        if in_container(d):          # its container is counted (and owned or not) below
             continue
         k, age = "pid:%s:%d" % (d, p[1]), (up - p[1] / TICK) / 3600
         if k in ro:
