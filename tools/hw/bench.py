@@ -4,7 +4,7 @@
     python3 tools/hw/bench.py record [--disk 8=LABEL:SHA256]   # under the ultimate lock: take the declaration
     python3 tools/hw/bench.py check  [--disk 8=SHA256]         # what every harness does at start (check_machine)
     python3 tools/hw/bench.py show
-    python3 tools/hw/bench.py own (--pid N | --container ID) --owner WHO [--what TEXT]   # a long-lived helper
+    python3 tools/hw/bench.py own (--pid N | --container ID) --owner WHO [--note TEXT]   # a long-lived helper
     python3 tools/hw/bench.py disown (--pid N | --container ID)
     python3 tools/hw/bench.py census [--min_h 1]               # long-lived VICE, Xvfb, containers: whose, alive
 
@@ -14,7 +14,9 @@ physical disks' declarations at a reboot). It holds the Ultimate's config items
 below, each emulated drive (on, bus ID, type, mounted image), the physical disk in each physical drive (a label
 and the sha256 of the image last written and pre-flighted onto it), and the lock holder that recorded it.
 check compares the config and drives with the machine (REST) and refuses on any difference, a missing or
-unreadable file, or no live ultimate hold. The physical disk cannot be seen over REST: it is what the last
+unreadable file, or no live ultimate hold (record needs one too: it is the owner's step, under the lock).
+check_machine passes no --disk today: the physical disk is not checked by the harnesses, and a declaration's
+age is not judged (record time and holder are in the file for a reader). The physical disk cannot be seen over REST: it is what the last
 verified write declared (preflight.py is the live check), and --disk refuses when it is unknown or another.
 The roster beside it (bench.owners.json) names an owner for each long-lived process and container on the bench
 box: own/disown edit it (no lock needed), census joins it with what runs. A process is keyed by pid and start time,
@@ -23,10 +25,13 @@ every running container older than --min_h, as owned (alive), unowned, or owned 
 when anything is unowned or gone: the 2026-12-19 orphans (14 emulators, 43 h) would have shown on the first run.
 Prints one JSON object; exit 0 ok, 1 refused, 2 harness failure."""
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,11 +56,32 @@ def owners_path():
 
 
 def write_json(fn, obj):
+    d = os.path.dirname(fn) or "."
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(fn) + ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(obj, f, indent=1, sort_keys=True)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, fn)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+@contextlib.contextmanager
+def flocked(fn):
+    """Serialise read-modify-write of fn (a .lock file beside it)."""
     os.makedirs(os.path.dirname(fn) or ".", exist_ok=True)
-    tmp = fn + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f, indent=1, sort_keys=True)
-    os.replace(tmp, fn)
+    with open(fn + ".lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def held():
+    if holder() is None or " ultimate=" not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
+        raise loadkit.Refused("no live ultimate hold: run under tools/with-lock -r ultimate")
 
 
 def holder():
@@ -79,13 +105,18 @@ def load():
     except FileNotFoundError:
         raise loadkit.Refused("no bench-state file (%s): run tools/hw/bench.py record under the lock" % path())
     except (OSError, ValueError) as e:
-        raise loadkit.Refused("bench-state file unreadable (%s): %s" % (path(), e))
+        raise loadkit.Refused("bench-state file unreadable (%s): %s; the owner runs tools/hw/bench.py record "
+                              "under the lock to rewrite it (physical disks are then re-declared with --disk)"
+                              % (path(), e))
 
 
 def record(u, disks=None):
-    old = {}
-    if os.path.exists(path()):
-        old = load()
+    """Take the declaration. A corrupt old file is overwritten: its physical disks are lost (say them again)."""
+    held()
+    try:
+        old = load() if os.path.exists(path()) else {}
+    except loadkit.Refused:
+        old = {}
     state = dict(observe(u), physical=dict(old.get("physical", {}), **(disks or {})), lock=holder(),
                  recorded=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     write_json(path(), state)
@@ -114,9 +145,14 @@ def uptime():
 def podman_running():
     """{full id: (name, started unix time)} of running containers; {} without podman."""
     try:
-        out = subprocess.run(["podman", "ps", "--format", "json"], capture_output=True, text=True, timeout=30).stdout
-    except (OSError, subprocess.TimeoutExpired):
+        r = subprocess.run(["podman", "ps", "--format", "json"], capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
         return {}
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError("podman ps failed: %s" % e)
+    if r.returncode:
+        raise RuntimeError("podman ps exited %d: %s" % (r.returncode, r.stderr.strip()[:200]))
+    out = r.stdout
     return {c["Id"]: ((c.get("Names") or ["?"])[0], int(c.get("StartedAt") or 0)) for c in json.loads(out or "[]")}
 
 
@@ -126,6 +162,9 @@ def owners():
             return json.load(f)
     except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as e:
+        raise loadkit.Refused("roster unreadable (%s): %s; fix or delete it, then own each helper again"
+                              % (owners_path(), e))
 
 
 def key(pid=None, container=None, running=None):
@@ -141,21 +180,24 @@ def key(pid=None, container=None, running=None):
 
 
 def own(owner, what="", **k):
-    ro, kk = owners(), key(**k)
-    ro[kk] = {"owner": owner, "what": what, "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    write_json(owners_path(), ro)
+    kk = key(**k)
+    with flocked(owners_path()):
+        ro = owners()
+        ro[kk] = {"owner": owner, "what": what, "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        write_json(owners_path(), ro)
     return kk
 
 
 def disown(**k):
-    ro = owners()
-    if k.get("pid") is not None:     # the process may be gone already: drop every entry for that pid
-        gone = [x for x in ro if x.startswith("pid:%d:" % int(k["pid"]))]
-    else:
-        gone = [x for x in ro if x.startswith("ctr:" + k["container"])]
-    for x in gone:
-        del ro[x]
-    write_json(owners_path(), ro)
+    with flocked(owners_path()):
+        ro = owners()
+        if k.get("pid") is not None:     # the process may be gone already: drop every entry for that pid
+            gone = [x for x in ro if x.startswith("pid:%d:" % int(k["pid"]))]
+        else:
+            gone = [x for x in ro if x.startswith("ctr:" + k["container"])]
+        for x in gone:
+            del ro[x]
+        write_json(owners_path(), ro)
     return gone
 
 
@@ -192,8 +234,7 @@ def census(min_h=1.0, kinds=KINDS, running=None):
 def check(u, need=None):
     """Refuse (loadkit.Refused) unless the machine is the declared bench. need: {"8": sha256} of the disk the
     run needs in that physical drive."""
-    if holder() is None or " ultimate=" not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
-        raise loadkit.Refused("no live ultimate hold: run under tools/with-lock -r ultimate")
+    held()
     want, now, why = load(), observe(u), []
     for item, v in want.get("config", {}).items():
         if now["config"].get(item) != v:
@@ -207,7 +248,8 @@ def check(u, need=None):
         if got != sha:
             why.append("physical drive %s holds %s, the run needs %s" % (dev, got or "an unknown disk", sha))
     if why:
-        raise loadkit.Refused("bench is not as declared in %s: %s" % (path(), "; ".join(why)))
+        raise loadkit.Refused("bench is not as declared in %s: %s (put it back; if the change is intended, the "
+                              "owner runs tools/hw/bench.py record under the lock)" % (path(), "; ".join(why)))
 
 
 def main(argv=None):
