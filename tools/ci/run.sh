@@ -18,6 +18,7 @@
 #      BREADBIN_FAST_POINTS  passed through: the labels tests/fast2_vice.py Fast2Prof traces (BENCH=2)
 #      BREADBIN_FAST_ANCHOR  passed through: its anchor (default bread); BREADBIN_VPROF_SEQ=1 adds the events in order; BREADBIN_VPROF_REGS=1 each event's A/X/Y
 #      BREADBIN_F2_STRESS    passed through: tests/fast2_vice.py Fast2D81 adds N rounds of write then read
+#      BREADBIN_FUZZ_SEED    passed through: experiments/gcr/test_hkfuzz.py seed[:reloads] (tools/ci/hkfuzz.py)
 #      DTB_LOADER, DTB_ARGS  passed through to `make dtb` (docs/dtb.md)
 #      BREADBIN_IOBENCH   passed through: the cell tests/iobench_vice.py measures (tools/iobench.py)
 #      BREADBIN_JIFFY_BENCH  passed through: tests/test_jiffy.py runs at real speed and prints the copy time
@@ -138,6 +139,7 @@ set -- "$img" "$@"
 [ -n "${BREADBIN_VPROF_SEQ:-}" ] && set -- -e "BREADBIN_VPROF_SEQ=$BREADBIN_VPROF_SEQ" "$@"
 [ -n "${BREADBIN_VPROF_REGS:-}" ] && set -- -e "BREADBIN_VPROF_REGS=$BREADBIN_VPROF_REGS" "$@"
 [ -n "${BREADBIN_F2_STRESS:-}" ] && set -- -e "BREADBIN_F2_STRESS=$BREADBIN_F2_STRESS" "$@"
+[ -n "${BREADBIN_FUZZ_SEED:-}" ] && set -- -e "BREADBIN_FUZZ_SEED=$BREADBIN_FUZZ_SEED" "$@"
 [ -n "${BREADBIN_IOBENCH:-}" ] && set -- -e "BREADBIN_IOBENCH=$BREADBIN_IOBENCH" "$@"
 [ -n "${BREADBIN_MATRIX:-}" ] && set -- -e "BREADBIN_MATRIX=$BREADBIN_MATRIX" "$@"
 [ -n "${DTB_LOADER:-}" ] && set -- -e "DTB_LOADER=$DTB_LOADER" "$@"

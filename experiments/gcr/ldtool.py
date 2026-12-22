@@ -277,7 +277,8 @@ def build(prg, name=b"X", bench=False, rbase=None, ldname=b"LD", bad=None, reser
     if not hook:
         qframe, qstub = quit_frame(), b""
     if nostart:
-        assert img[-3:] == bytes([1, 0, 0]), "ld: the stream's last record is not JSR $0100"
+        j = 5 if hook else 1        # the hook's stream ends JSR fs5 ($0500): without it no "up" (hookres.s hb2)
+        assert img[-3:] == bytes([j, 0, 0]), "ld: the stream's last record is not JSR $%02x00" % j
         img = img[:-3]
     g = gen_tabs
     with tempfile.TemporaryDirectory() as tmp:

@@ -99,7 +99,10 @@ hm5:    lda pat                 ; hst bit 7 clear: "*" (or "*X", ":*", "0:*"): t
         beq hpv
         cmp #'@' ^ '*'
         beq hpv
-hm6:
+hm6:    lda $d015               ; the sprites off from the first bus probe (sprite DMA garbles a JiffyDOS KERNAL's
+        sta hd15                ; bus calls: hkfuzz, 2026-12-18); hm9n and hout put them back
+        lda #0
+        sta $d015
 .ifdef RES
         lda #0                  ; RES: srv5 still in drive 8 from the last LOAD? Asked before any ATN (any
         sta hrs                 ; ATN hands it back): it answers the probe, then ignores ATN for about 5 ms,
@@ -123,6 +126,8 @@ hm6b:
         .byte $2c               ; (BIT $0CA9)
 hm9n:   lda #12
         sta rst
+        lda hd15
+        sta $d015
         jmp hpv
 hm9:
 .ifdef RES
@@ -135,21 +140,17 @@ hm9:
 .endif
         jsr hty                 ; not a 1541 (a 1581 would run boot.s as 6502 code from its buffer RAM): the
         bcs hm9n                ; original ILOAD or ISAVE, rst 12
-hm9z:   lda $d015               ; ours from here: the screen and the sprites off for the LOAD or SAVE (no bad
-        ldx #$7f                ; (the keyboard's RUN/STOP row, whatever the caller left there: hstop, sv's v_sdg)
-        stx $dc00
-        sta hd15                ; lines, no sprite DMA: zone 3 reads in 3 revolutions, not 4); hout puts them
-        lda $d011               ; back. KERNAL loader only: not approved for breadbin's own kernel
+hm9z:   ldx #$7f                ; ours from here: the screen off too for the LOAD or SAVE (no bad lines, no sprite
+        stx $dc00               ; DMA: zone 3 reads in 3 revolutions, not 4); hout puts it back. KERNAL loader
+        lda $d011               ; only: not approved for breadbin's own kernel. ($DC00: the RUN/STOP row, hstop)
         and #$7f
         sta hd11
 .ifdef SCRON                    ; the screen-on build (no BST: the ATN-paced send, which bad lines only slow)
-        bit hmd                 ; but a SAVE blanked still: sv.s's send has no raster guard (5b17dd3)
-        bpl hm9s
+        bit hmd                 ; but a SAVE blanked still: sv.s's send has no raster guard (5b17dd3); a LOAD's
+        bpl hm9s                ; sprites stay off until srv5 is in a session (hb4)
 .endif
         and #$6f
         sta $d011
-        lda #0
-        sta $d015
 hm9s:
         lda $b9                 ; the state that is put back on every way out
         sta hsa
@@ -267,7 +268,12 @@ hb3:    jsr pss
         .byte $2c               ; (BIT $02A9)
 hb2:    lda #2                  ; no "up" from boot.s
         jmp fback
-hb4:    ldx #0
+hb4:
+.ifdef SCRON                    ; the sprites back on for the screen-on LOAD's transfer: sprite DMA broke the
+        lda hd15                ; boot stream (pboot, rst 2) and the I0 (hkfuzz --on, 2026-12-19), not the
+        sta $d015               ; ATN-paced receive
+.endif
+        ldx #0
         jsr snap                ; tb: srv5 in a session
         jmp rmain
 .endif
