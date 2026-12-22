@@ -12,8 +12,14 @@ On a bad load it also reads the drive's error channel with the JiffyDOS wedge "@
 import sys
 import time
 
+import bench
+import loadkit
 from bench_basic import feed, screen, u
 
+try:
+    bench.check(u)                       # the control runs on the declared bench, under the lock
+except loadkit.Refused as e:
+    sys.exit("REFUSED: %s" % e)
 
 
 def from_d64(path, name):
