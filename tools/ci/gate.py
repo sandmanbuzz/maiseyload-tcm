@@ -53,6 +53,8 @@ def one(spec, out, timeout):
         status = "noimage"                           # the OS image's tests, carried over from breadbin
     if status == "pass" and m and m[-1] == "0":
         status = "empty"                             # a class with no test methods (a base or helper)
+    if status == "fail" and not m and re.search(r"^TypeError: calling <class '[\w.]+'> returned .*, not a test$", text, re.M):
+        status = "empty"                             # not a TestCase at all (a mixin such as OnBoot)
     return spec, status, round(secs), m[-1] if m else "?"
 
 
