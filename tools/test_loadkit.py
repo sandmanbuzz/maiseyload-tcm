@@ -26,6 +26,11 @@ def bench_env(test):
     test.addCleanup(shutil.rmtree, d)
     with open(os.path.join(d, "ultimate.holder"), "w") as f:
         f.write("tester pid 1 mode x\n")
+    lk = open(os.path.join(d, "ultimate.lock"), "w")     # the hold itself: with-lock's flock
+    import fcntl
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    test.addCleanup(lk.close)
+    test.lockfile = lk
     env = {"BREADBIN_LOCKDIR": d, "BREADBIN_BENCH": os.path.join(d, "bench.json"), "BREADBIN_LOCK_HELD": " ultimate=x"}
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
@@ -242,6 +247,25 @@ class Bench(unittest.TestCase):
         os.unlink(os.path.join(os.environ["BREADBIN_LOCKDIR"], "ultimate.holder"))
         with self.assertRaisesRegex(loadkit.Refused, "no live ultimate hold"):
             bench.check(self.u)
+
+    def test_a_stale_holder_file_is_not_a_hold(self):
+        bench.record(self.u)
+        self.lockfile.close()                         # with-lock killed: holder file left, lock free
+        with self.assertRaisesRegex(loadkit.Refused, "no live ultimate hold"):
+            bench.check(self.u)
+
+    def test_valid_json_that_is_not_an_object_is_unreadable(self):
+        with open(bench.path(), "w") as f:
+            f.write("null")
+        with self.assertRaisesRegex(loadkit.Refused, "unreadable"):
+            bench.check(self.u)
+        bench.record(self.u)
+        with open(bench.owners_path(), "w") as f:
+            f.write("[]")
+        with self.assertRaisesRegex(loadkit.Refused, "roster unreadable"):
+            bench.owners()
+        with self.assertRaisesRegex(loadkit.Refused, "pid or a container"):
+            bench.disown(container="")
 
     def test_record_keeps_the_physical_disks(self):
         bench.record(self.u, {"8": {"label": "A", "sha256": "aa"}})

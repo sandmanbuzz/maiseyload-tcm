@@ -15,7 +15,8 @@ below, each emulated drive (on, bus ID, type, mounted image), the physical disk 
 and the sha256 of the image last written and pre-flighted onto it), and the lock holder that recorded it.
 check compares the config and drives with the machine (REST) and refuses on any difference, a missing or
 unreadable file, or no live ultimate hold (record needs one too: it is the owner's step, under the lock).
-check_machine passes no --disk today: the physical disk is not checked by the harnesses, and a declaration's
+Every harness that drives the Ultimate checks at start: those through loadkit.check_machine, and clockhw,
+stockload and preflight directly (bench_basic is stockload's helper). check_machine passes no --disk today: the physical disk is not checked by the harnesses, and a declaration's
 age is not judged (record time and holder are in the file for a reader). The physical disk cannot be seen over REST: it is what the last
 verified write declared (preflight.py is the live check), and --disk refuses when it is unknown or another.
 The roster beside it (bench.owners.json) names an owner for each long-lived process and container on the bench
@@ -80,8 +81,19 @@ def flocked(fn):
 
 
 def held():
+    """A live ultimate hold: this process runs under with-lock (BREADBIN_LOCK_HELD), the holder file is there,
+    and the lock file is really locked (a holder file left by a killed with-lock is not a hold)."""
+    no = loadkit.Refused("no live ultimate hold: run under tools/with-lock -r ultimate")
     if holder() is None or " ultimate=" not in " " + os.environ.get("BREADBIN_LOCK_HELD", ""):
-        raise loadkit.Refused("no live ultimate hold: run under tools/with-lock -r ultimate")
+        raise no
+    try:
+        with open(os.path.join(lockdir(), "ultimate.lock")) as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # taken: nobody holds it (closing releases it)
+    except BlockingIOError:
+        return
+    except OSError:
+        pass
+    raise no
 
 
 def holder():
@@ -101,7 +113,10 @@ def observe(u):
 def load():
     try:
         with open(path()) as f:
-            return json.load(f)
+            st = json.load(f)
+        if not isinstance(st, dict):
+            raise ValueError("not a JSON object")
+        return st
     except FileNotFoundError:
         raise loadkit.Refused("no bench-state file (%s): run tools/hw/bench.py record under the lock" % path())
     except (OSError, ValueError) as e:
@@ -159,7 +174,10 @@ def podman_running():
 def owners():
     try:
         with open(owners_path()) as f:
-            return json.load(f)
+            ro = json.load(f)
+        if not isinstance(ro, dict):
+            raise ValueError("not a JSON object")
+        return ro
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
@@ -189,6 +207,8 @@ def own(owner, what="", **k):
 
 
 def disown(**k):
+    if k.get("pid") is None and not k.get("container"):
+        raise loadkit.Refused("disown takes a pid or a container id")
     with flocked(owners_path()):
         ro = owners()
         if k.get("pid") is not None:     # the process may be gone already: drop every entry for that pid
