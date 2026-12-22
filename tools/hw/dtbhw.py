@@ -323,7 +323,7 @@ def main(argv=None):
             saved = loadkit.snapshot(u)
             saved["config"][loadkit.SYSMODE] = loadkit.cfg_get(u, loadkit.SYSMODE)
             log("before: %s, %s" % (saved["drives"], {k[1]: v for k, v in saved["config"].items()}))
-            loadkit.check_machine(u)
+            loadkit.check_machine(u, not a.dry_run)
             try:
                 if MODES[a.std]:
                     loadkit.cfg_put(u, loadkit.SYSMODE, MODES[a.std])
