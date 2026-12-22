@@ -17,14 +17,19 @@ multi-drive, UX (1.1; multi-drive is the owner's committed 1.1 item).
 ## Evidence (receipts in the loader evidence set, `rel101/`)
 
 - **Hardware DTB 1.1, owner-witnessed** (2026-12-22, 23:01Z run, the owner read the screen): physical
-  1541, real media (Media II, formatted by the run), JiffyDOS KERNAL and JiffyDOS drive ROM, NTSC-50,
-  1 MHz, release hook build (product files identical to 1e8cdb6). **LOAD 5.3 s, 8,482 B/s, 21x
-  (21.21); SAVE 13.7 s, 3,281 B/s, 9x (8.89); 0 bad bytes, hook still installed.** `demo/demo-dtb.log`.
+  1541, real media (Media II per the owner and `demo/demo-dtb.notes`; the log's media field is empty),
+  formatted by the run, JiffyDOS KERNAL (logged) and the bench's JiffyDOS drive ROM (owner; a chip, not
+  logged), NTSC-50, 1 MHz, release hook build (`lab/mlboot` 0c8d78d: product files identical to 1e8cdb6,
+  plus `dtbhw --leave`, which skips the bench restore so the result stays on screen; restored by hand
+  after). **LOAD 5.3 s, 8,482 B/s, 21x (21.21); SAVE 13.7 s, 3,281 B/s, 9x (8.89); 0 bad bytes; the
+  harness's `iload_kept` check true (the hook's vector still set).** `demo/demo-dtb.log`. Its `rst` field
+  is a bogus read (backlog 6).
   An earlier run on 1e8cdb6 the same day gave the same figures to the byte (`hw/dtb.log`).
 - **VICE gates.** Stock ROMs on c5950e6 (1e8cdb6 adds only the kit driver): 113 pass; reds F4, Srv4,
-  Srv4Odd (known since v1.0) and HookOn.test_nodisk (below). JiffyDOS both sides on 1e8cdb6: 113 pass;
+  Srv4Odd (known since v1.0) and HookOn.test_nodisk (below; "timed out: the LOAD",
+  `gate-stock2.json/experiments.gcr.test_gcr_write.HookOn.log`). JiffyDOS both sides on 1e8cdb6: 113 pass;
   same known reds; Release.test_autostart_list_and_reload timed out on a `LOAD"$"` after a hook LOAD
-  (the stall below, which predates 1.0.1). `gate-stock2.*`, `gate-jiffy2.*`.
+  (the stall below, which predates 1.0.1). `gate-stock2.log` with its per-class logs in `gate-stock2.json/`; `gate-jiffy2.log`, `gate-jiffy2/`.
 - **Mutants.** Removing `hm9n`'s `$D015` restore is killed by Hook.test_drive9_sprites. Removing `hb4`'s
   restore survives (cosmetic: sprites stay off until `hout`). `mut/`.
 - **Hater round** (2026-12-22): no `ld.s` logic defect, no disk-write risk, every sprite exit traced as
@@ -33,10 +38,14 @@ multi-drive, UX (1.1; multi-drive is the owner's committed 1.1 item).
 ## Known limits
 
 - **No-disk hang, in VICE.** HookOn.test_nodisk (LOAD with no disk in the drive) hangs at a low rate
-  with the new `ld.s`: 5/139 pooled (rel 4/103, hook without the new hookres 1/36) against 0/138 with
-  v1.0's `ld.s` (one-sided p about 0.03; `nodisk/`). The hang is in the directory phase (rst 10, no ID),
-  before the changed `ld.s` code runs, at the stock KERNAL's TKSA turnaround, where no-hook stock
-  controls also stall. Cause not found. Hardware not tested. Deferred to 1.1 (owner).
+  with the new `ld.s`: 5/139 pooled (rel 4/103: 3/102 in `nodisk/` plus the stock gate's run; the new
+  `ld.s` with v1.0's hookres 1/36) against 0/138 with v1.0's `ld.s` (v1.0 0/36, rel with v1.0's `ld.s`
+  0/102); one-sided p about 0.03. Every hang came in the early batches (2026-12-22 20:00-21:05, the pool
+  busy); the last batch, 66 runs per arm (rel-101-31..33, tri-nld-31..33), was 0/66 against 0/66. Arms
+  differ by tip as well (c5950e6, 1e8cdb6). The hang is in the directory phase (rst 10, no ID), before the
+  changed `ld.s` code runs, at the stock KERNAL's TKSA turnaround (`$EDD6`/`$EDD9`, `$EEAF`); the same PCs
+  show in the no-hook controls of the `LOAD"$"` stall (`sweep/`), but no no-hook no-disk arm was run.
+  Cause not found. VICE only: no hardware LOAD without a disk. Deferred to 1.1 (owner).
 - **`LOAD"$"` after a hook LOAD can stall in VICE** at about 1-2% per delay step, with or without the
   hook, stock or JiffyDOS; v1.0 and main do it too (`sweep/`). Not seen on hardware.
 - **Wrong block counts** (backlog 2): a count past what fits below `$D000` still goes to the ROM; a count
