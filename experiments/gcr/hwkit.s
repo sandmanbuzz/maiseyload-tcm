@@ -12,8 +12,11 @@
 ; The error channel read after a LOAD takes drive 8 back for the DOS, so the next LOAD uploads again. COLD and
 ; each SOAK with an even offset (SA 1) skip that read when another step follows: that next LOAD must find the
 ; drive side resident (hrs 1); every other hook LOAD must not.
+; DIRS 1: each SOAK with an odd offset is a DIR step instead: LOAD"$",8 (SA 0) right after the hook's quiet LOAD,
+; so the ROM's LISTEN meets the resident drive side (the handover). Judged on the KERNAL's answer and the error
+; channel only (the directory is not checked byte by byte). A hang there leaves its record begun, not done.
 .setcpu "6502"
-.include "hwcfg.inc"            ; RUNID SOAK FLEN NBLK SEED HEND HSUM1 HSUM2 RST NACC NCMD NREJ NRES HRS ORIG
+.include "hwcfg.inc"            ; RUNID SOAK DIRS FLEN NBLK SEED HEND HSUM1 HSUM2 RST NACC NCMD NREJ NRES HRS ORIG
 
 SETMSG = $ff90
 SETLFS = $ffba
@@ -34,8 +37,9 @@ BASE0  = $1f00                  ; SA 0's address
 BASE1  = $2000                  ; the file's own
 TOP    = $d000
 NFIX   = 8                      ; the fixed steps
+VARS   = BASE0 - $80            ; the main part's variables
 .assert SOAK <= 100, error, "hwkit: SOAK past the record area"
-.assert REC0 + 32 * (NFIX + SOAK + 1) <= BASE0, error, "hwkit: the records run into SA 0's area"
+.assert REC0 + 32 * (NFIX + SOAK + 1) <= VARS, error, "hwkit: the records run into the variables"
 
 ; header offsets
 H_STATE = 4                     ; $0D when the run is over
@@ -47,6 +51,7 @@ H_INSTA = 9                     ; the KERNAL's error code for 1
 H_SOAK  = 10
 H_PASS  = 11                    ; 'P' or 'F'
 H_RUNID = 12                    ; (2) this build of the program: an older run's results are not taken for it
+H_DIRS  = 14
 
 ; steps
 K_COLD   = 1
@@ -57,6 +62,7 @@ K_MISS   = 5
 K_AFTMIS = 6
 K_SOAK   = 7
 K_CTRL   = 8
+K_DIR    = 9
 
 ; a record's verdict bits
 V_KERNAL = 1                    ; carry, A, X/Y, $AE/$AF or ST
@@ -249,6 +255,8 @@ s1m:    lda magic,x
         sta RES + H_VIDEO
         lda #SOAK
         sta RES + H_SOAK
+        lda #DIRS
+        sta RES + H_DIRS
         lda #<RUNID
         sta RES + H_RUNID
         lda #>RUNID
@@ -295,8 +303,11 @@ soak:   txa
         and #1
         eor #1
         sta sa
-        lda #K_SOAK
-        sta kind
+        ldx #K_SOAK
+        ora #DIRS ^ 1           ; DIRS 1 and SA 0: a DIR step
+        bne sk1
+        ldx #K_DIR
+sk1:    stx kind
 go:     lda quiet               ; the step before left the drive side in
         sta wres
         lda #0
@@ -404,6 +415,14 @@ ds2:    lda #1
         ldy #>xname
         pha
         lda kind
+        cmp #K_DIR
+        bne ds21
+        pla
+        lda #1
+        ldx #<dname
+        ldy #>dname
+        pha
+ds21:   lda kind
         cmp #K_MISS
         bne ds3
         pla
@@ -616,7 +635,16 @@ jg11:   lda cur + 14
         beq jg19
 jg12:   jsr berr
 jg19:   rts
-jg2:    jsr endad               ; endl/h
+jg2:    cmp #K_DIR
+        bne jg20
+        lda cur + 4             ; a directory: carry clear, ST clean but EOI, 00 on the channel
+        bne jd1
+        lda cur + 8
+        and #$bf
+        beq jg4
+jd1:    jsr bkern
+        jmp jg4
+jg20:   jsr endad               ; endl/h
         lda cur + 4
         bne jg3
         lda cur + 6
@@ -645,7 +673,10 @@ jg4:    lda cur + 14
         beq jg6
 jg5:    jsr berr
 jg6:    lda kind
-        cmp #K_ROM
+        cmp #K_DIR
+        bne jg7
+jgz:    rts
+jg7:    cmp #K_ROM
         beq jgr
         cmp #K_CTRL
         beq jgr
@@ -656,12 +687,12 @@ jg6:    lda kind
         bne bpath
         lda cur + 10
         cmp #NBLK
-        beq jg19
+        beq jgz
         lda #V_COUNT
         bne borv
 jgr:    lda cur + 9
         cmp #$ee
-        beq jg19
+        beq jgz
 bpath:  lda #V_PATH
         bne borv
 bkern:  lda #V_KERNAL
@@ -703,7 +734,11 @@ fl2:    sta (ptr),y
 
 ; verify: [$1F00, base) the fill, [base, base + FLEN) the file (the generator of loadkit.py, run again),
 ; [base + FLEN, $D000) the fill; a missing file: all fill. BASIC out. The first bad address in cur + 18.
-verify: lda #$36
+verify: lda kind
+        cmp #K_DIR
+        bne vf0
+        rts
+vf0:    lda #$36
         sta $01
         lda #0
         sta ptr
@@ -954,8 +989,8 @@ pd1:    inx
 
 ksteps: .byte K_COLD, K_WARM, K_WARM, K_ROM, K_AFTROM, K_AFTROM, K_MISS, K_AFTMIS
 ssteps: .byte 1,      0,      1,      1,     0,        1,        1,      0
-nlo:    .byte <n1, <n2, <n3, <n4, <n5, <n6, <n7, <n8
-nhi:    .byte >n1, >n2, >n3, >n4, >n5, >n6, >n7, >n8
+nlo:    .byte <n1, <n2, <n3, <n4, <n5, <n6, <n7, <n8, <n9
+nhi:    .byte >n1, >n2, >n3, >n4, >n5, >n6, >n7, >n8, >n9
 n1:     .byte "COLD    ", 0
 n2:     .byte "WARM    ", 0
 n3:     .byte "ROM     ", 0
@@ -964,29 +999,33 @@ n5:     .byte "MISSING ", 0
 n6:     .byte "AFTMISS ", 0
 n7:     .byte "SOAK    ", 0
 n8:     .byte "CONTROL ", 0
+n9:     .byte "DIR     ", 0
 tpass:  .byte "PASS, FAILED STEPS ", 0
 tfail:  .byte "FAIL, FAILED STEPS ", 0
 xname:  .byte "X"
 nname:  .byte "NOPE"
+dname:  .byte "$"
 hz10:   .dword 98525, 102273    ; PAL, NTSC
-idx:    .byte 0
-quiet:  .byte 0
-wres:   .byte 0
-kind:   .byte 0
-sa:     .byte 0
-vsave:  .word 0
-e1:     .byte 0
-e2:     .byte 0
-ecn:    .byte 0
-endl:   .byte 0
-endh:   .byte 0
-seed:   .word 0
-cnt:    .word 0
-rem:    .res 4
-tmp:    .res 3
-tens:   .word 0
-cur:    .res 32
 mend:
+; the variables: above the records, below SA 0's area (hinit clears them; each is set before it is read)
+idx     = VARS
+quiet   = idx + 1
+wres    = quiet + 1
+kind    = wres + 1
+sa      = kind + 1
+vsave   = sa + 1                ; (2)
+e1      = vsave + 2
+e2      = e1 + 1
+ecn     = e2 + 1
+endl    = ecn + 1
+endh    = endl + 1
+seed    = endh + 1              ; (2)
+cnt     = seed + 2              ; (2)
+rem     = cnt + 2               ; (4)
+tmp     = rem + 4               ; (3)
+tens    = tmp + 3               ; (2)
+cur     = tens + 2              ; (32)
+.assert cur + 32 <= BASE0, error, "hwkit: the variables run into SA 0's area"
 MAINN   = mend - mstart
 .assert mend <= RES, error, "hwkit: the main part runs into the records"
 PAYPG   = >((mainsrc - $9000) + MAINN + 255)

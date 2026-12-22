@@ -22,9 +22,9 @@ NTSC = "-ntsc" in os.environ.get("BREADBIN_VICE_ARGS", "")
 
 
 class HwKit(unittest.TestCase):
-    def go(self, tag, soak=0, badid=False, damage=None, extra=(), secs=420):
+    def go(self, tag, soak=0, badid=False, damage=None, extra=(), secs=420, dirs=False, finish=True):
         """Build, write the (damaged) disk, type SYS 2061, wait for the end; -> the parsed records."""
-        kit = loadkit.build(soak, badid=badid)
+        kit = loadkit.build(soak, badid=badid, dirs=dirs)
         d64 = bytearray(kit["d64"])
         if damage:
             damage(d64, kit["chain"])
@@ -48,6 +48,8 @@ class HwKit(unittest.TestCase):
                 if head[:4] == b"HWK1" and head[4] == 0x0D:
                     break
                 if time.time() > end:
+                    if not finish:
+                        break
                     self.fail("%s: the kit did not finish:\n%s" % (tag, v.screen()))
                 v._cmd("x")
             res = loadkit.parse(bytes(v.mem(loadkit.RES, loadkit.RES + loadkit.RESN - 1)), soak, kit["runid"])
@@ -59,6 +61,17 @@ class HwKit(unittest.TestCase):
             print(loadkit.step_line(s, time.time()), file=sys.stderr)
         res["screen"] = screen
         return res
+
+    def test_dirs(self):
+        """HOOK_KIT_DIRS steps (default 20): LOAD"$" after each quiet hook LOAD, the handover to the ROM. Under the
+        JiffyDOS drive ROM this is the cell where the handover was seen to hang (2026-12-17); a hang fails here
+        with the step it stopped in."""
+        n = int(os.environ.get("HOOK_KIT_DIRS", "20"))
+        r = self.go("dirs", soak=2 * n, dirs=True, secs=int(os.environ.get("HOOK_KIT_SECS", "1500")), finish=False)
+        last = r["steps"][-1] if r["steps"] else None
+        self.assertTrue(r["complete"], "stopped in step %s" % (last and loadkit.step_line(last, None)))
+        self.assertTrue(r["passed"], [loadkit.step_line(s, None) for s in r["steps"] if s["failed"]])
+        self.assertEqual(sum(s["kind"] == 9 for s in r["steps"]), n)
 
     def test_good(self):
         r = self.go("good", soak=2)
