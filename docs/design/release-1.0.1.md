@@ -62,5 +62,7 @@ multi-drive, UX (1.1; multi-drive is the owner's committed 1.1 item).
   LOAD. The hardware directory soak was skipped (the kit has no disk-write path; approved since the diff
   does not touch IEC).
 - The claim figure is JiffyDOS-everywhere, not the stock pair `docs/design/release.md` names for the
-  claim run; the README's wording is the Release Desk's call.
+  claim run. Owner, 2026-12-22: re-tag with the figures as measured ("that's the evidence in front of us
+  and we can cite 'em"); the README line now says "Measured with JiffyDOS ROMs; needs none." The
+  stock-pair run will follow, held behind the hardware all-stop.
 - The SCRON build carries 2 bytes of padding before `qstub` (the release build 36).
