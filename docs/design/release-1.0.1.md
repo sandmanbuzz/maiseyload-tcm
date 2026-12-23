@@ -48,6 +48,12 @@ multi-drive, UX (1.1; multi-drive is the owner's committed 1.1 item).
   Cause not found. VICE only: no hardware LOAD without a disk. Deferred to 1.1 (owner).
 - **`LOAD"$"` after a hook LOAD can stall in VICE** at about 1-2% per delay step, with or without the
   hook, stock or JiffyDOS; v1.0 and main do it too (`sweep/`). Not seen on hardware.
+- **A missing name can hang the stock KERNAL, in VICE** (backlog 5). Release.test_del_load, which LOADs
+  the art's DEL entry through the hook and then through the ROM alone, hung 2/13 at 482f21f
+  (`final2/`; which pass is not on the screen). Looped 20 rounds hook-then-ROM in 3 VICEs (`delhang/`,
+  lab/delhang 33f4bae): the hook pass 0/50, the ROM-only pass 1/49, hung at TKSA `$EDD6` with the hook's
+  vector off. Stock behavior: a ROM-only `LOAD"NOPE"` with no hook ever loaded hung 4/8 seeds. The hook
+  reaches it by declining a missing name to the ROM.
 - **Wrong block counts** (backlog 2): a count past what fits below `$D000` still goes to the ROM; a count
   too long writes predicted blocks past the file's true end (v1.0 did too) and now reports success; a
   count of 0 or too short loads slowly; a loop back to the file's first track ends rst 8, other loops
